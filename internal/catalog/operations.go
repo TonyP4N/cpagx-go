@@ -223,3 +223,41 @@ func (s *Server) readOperations(ctx context.Context, limit, offset, stale int, c
 	rows.Close()
 	return
 }
+
+// serveWorkerPresence gives every signed-in user the counts behind the status-bar
+// worker light. It names no worker and exposes no queue or error detail; the
+// administrator-only operations view keeps those. Presence is an authenticated
+// claim/heartbeat observation, not proof that a run will complete.
+func (s *Server) serveWorkerPresence(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "GET" {
+		fail(w, 405, "method_not_allowed", "worker presence requires GET")
+		return
+	}
+	if len(r.URL.Query()) != 0 {
+		fail(w, 422, "invalid_query", "worker presence takes no query")
+		return
+	}
+	const stale = 120
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	var schema bool
+	if err := s.DB.QueryRowContext(ctx, `SELECT to_regclass('m4_worker_observations') IS NOT NULL`).Scan(&schema); err != nil {
+		fail(w, 503, "operations_unavailable", "operational database query unavailable")
+		return
+	}
+	if !schema {
+		fail(w, 503, "operations_schema_not_ready", "apply worker observation migration before operational queries")
+		return
+	}
+	var total, fresh int64
+	var newest sql.NullFloat64
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE last_seen>=clock_timestamp()-($1*interval '1 second')),CASE WHEN max(last_seen) IS NULL THEN NULL ELSE greatest(extract(epoch FROM clock_timestamp()-max(last_seen)),0)::float8 END FROM m4_worker_observations`, stale).Scan(&total, &fresh, &newest); err != nil {
+		fail(w, 503, "operations_unavailable", "bounded operational query unavailable")
+		return
+	}
+	var age any
+	if newest.Valid {
+		age = newest.Float64
+	}
+	respond(w, 200, map[string]any{"version": "worker-presence-1", "observed_at": time.Now().UTC(), "stale_seconds": stale, "worker_total": total, "worker_fresh": fresh, "newest_seen_age_seconds": age, "basis": "authenticated worker claim or heartbeat observations; not job health or completion"})
+}

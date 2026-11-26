@@ -94,6 +94,22 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
         '503': { description: operations_schema_not_ready or operations_unavailable, never empty success }
+  /api/v3/health/workers:
+    get:
+      summary: Worker presence counts for any signed-in user (status bar)
+      security: [{ cookieAuth: [] }]
+      description: >-
+        Requires migration 017. Returns worker-presence-1 with worker_total, worker_fresh
+        (claim or heartbeat within stale_seconds = 120) and newest_seen_age_seconds (null when
+        no observation exists). Names no worker and carries no queue or error detail; the
+        administrator-only operations query keeps those. Presence is an observation, not job
+        health or completion. Takes no query; DB deadline 2 seconds.
+      responses:
+        '200': { description: worker-presence-1 counts }
+        '401': { $ref: '#/components/responses/Error' }
+        '405': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { description: operations_schema_not_ready or operations_unavailable }
   /api/v3/session:
     post:
       summary: Login and set HttpOnly SameSite Strict session cookie
@@ -175,6 +191,13 @@ paths:
     parameters: [{ $ref: '#/components/parameters/datasetId' }]
     get:
       security: [{ cookieAuth: [] }]
+      description: >-
+        After migration 020 each file carries a display-only inventory (source-inventory-1):
+        pcap/pcapng container frame count or CSV data-row count after one header row, with
+        status counted, truncated, invalid, unsupported (spreadsheets), unavailable or pending.
+        Files uploaded before migration 020 are counted from re-verified bytes on listing, at
+        most two per request. Inventories never feed preflight, analysis or publication and say
+        nothing about protocol content, timestamps, coverage or alignment.
       responses: { '200': { description: File catalog without storage paths } }
     post:
       security: [{ cookieAuth: [] }]
