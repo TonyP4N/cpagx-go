@@ -59,6 +59,8 @@ export function CommandPalette({ open, commands, onClose }: { open: boolean; com
   }
 
   function onKeyDown(event: React.KeyboardEvent) {
+    // While an IME is composing (e.g. Chinese input), Enter and arrows belong to the IME, not the palette.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
     if (event.key === 'ArrowDown') { event.preventDefault(); setActive(value => results.length ? (value + 1) % results.length : 0); return; }
     if (event.key === 'ArrowUp') { event.preventDefault(); setActive(value => results.length ? (value - 1 + results.length) % results.length : 0); return; }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/TonyP4N/cpagx-go/internal/jobapi"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -263,6 +264,9 @@ func (s *Server) files(r *http.Request, id string) []fileInfo {
 		out = append(out, item)
 	}
 	rows.Close()
+	// Try the uncounted files in a random order, so a file that keeps failing verification (and is
+	// therefore never stored) cannot hold the per-request budget and leave later files pending forever.
+	rand.Shuffle(len(missing), func(i, j int) { missing[i], missing[j] = missing[j], missing[i] })
 	for n, row := range missing {
 		if n >= inventoryBackfillPerRequest {
 			out[row.index].Inventory = &sourceInventory{Version: inventoryVersion, Status: "pending", Reason: "count_deferred", Basis: "older file; counted on a later listing"}

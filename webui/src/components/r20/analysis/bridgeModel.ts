@@ -64,9 +64,11 @@ export function buildBridge(nodes: Row[], edges: Row[], operations: Row[], chang
       const t = Array.isArray(interval) && Number.isFinite(interval[0]) ? interval[0] : null;
       marks.push({ id, node, lane: NETWORK, t, kind: 'response', label: `响应 · ${owner.response?.state ?? '未知'}` });
     } else if (change) {
+      // The interval start belongs to the before sample (exclusive); the after value is first observed at
+      // the interval end, so the change mark sits there, on the trace, never ahead of what was observed.
       const interval = intervalOf(change), lane = laneKey(change.result?.asset_id, change.result?.tag);
       if (!laneInfo.has(lane)) laneInfo.set(lane, { key: lane, label: String(change.result?.tag ?? '未知标签'), detail: change.result?.asset_id ? String(change.result.asset_id) : undefined, kind: 'tag' });
-      marks.push({ id, node, lane, t: interval ? interval[0] : null, kind: 'change', tag: change.result?.tag, label: `变化 · ${change.result?.tag ?? ''} ${fmt(change.result?.before)} → ${fmt(change.result?.after)}` });
+      marks.push({ id, node, lane, t: interval ? interval[1] : null, kind: 'change', tag: change.result?.tag, label: `变化 · ${change.result?.tag ?? ''} ${fmt(change.result?.before)} → ${fmt(change.result?.after)}` });
     } else if (node.kind === 'process') {
       const known = sampleTime.get(id);
       if (known && !laneInfo.has(known.lane)) laneInfo.set(known.lane, { key: known.lane, label: known.tag, kind: 'tag' });
