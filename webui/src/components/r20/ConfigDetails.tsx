@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 type Row = Record<string, any>;
 type ConfigRef = { id: string; kind: string; version: number; config_fingerprint?: string };
-type Leaf = { path: string; value: string };
+type Leaf = { path: string; value: string; key: string };
 
 async function readConfig(datasetId: string, configId: string, signal: AbortSignal): Promise<Row> {
   const response = await fetch('/api/v3/datasets/' + encodeURIComponent(datasetId) + '/configs/' + encodeURIComponent(configId), { credentials: 'same-origin', cache: 'no-store', signal });
@@ -12,17 +12,19 @@ async function readConfig(datasetId: string, configId: string, signal: AbortSign
   return value.document ?? {};
 }
 
-/** Flatten to dotted leaf paths. Arrays of objects collapse to a count so long mapping tables stay readable. */
+/** Flatten to dotted leaf paths. Arrays of objects display as a count so long mapping tables stay readable,
+ * but `key` keeps their full content so an edited entry still counts as a change. */
 function flatten(value: unknown, prefix = '', out: Leaf[] = []): Leaf[] {
   if (Array.isArray(value)) {
-    if (value.every(item => item === null || typeof item !== 'object')) out.push({ path: prefix, value: JSON.stringify(value) });
-    else out.push({ path: prefix, value: `[${value.length} 项]` });
+    if (value.every(item => item === null || typeof item !== 'object')) out.push({ path: prefix, value: JSON.stringify(value), key: JSON.stringify(value) });
+    else out.push({ path: prefix, value: `[${value.length} 项]`, key: JSON.stringify(value) });
   } else if (value && typeof value === 'object') {
     const entries = Object.entries(value as Row);
-    if (!entries.length) out.push({ path: prefix, value: '{}' });
+    if (!entries.length) out.push({ path: prefix, value: '{}', key: '{}' });
     entries.forEach(([key, child]) => flatten(child, prefix ? prefix + '.' + key : key, out));
   } else {
-    out.push({ path: prefix, value: typeof value === 'string' ? value : JSON.stringify(value) });
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    out.push({ path: prefix, value: text, key: JSON.stringify(value) ?? 'undefined' });
   }
   return out;
 }
@@ -51,10 +53,10 @@ export default function ConfigDetails({ datasetId, configId, configs = [] }: { d
   }, [datasetId, configId, previous]);
   const rows = useMemo(() => {
     if (!profile) return [];
-    const now = flatten(profile), then = before ? new Map(flatten(before).map(leaf => [leaf.path, leaf.value])) : null;
+    const now = flatten(profile), then = before ? new Map(flatten(before).map(leaf => [leaf.path, leaf])) : null;
     const seen = new Set(now.map(leaf => leaf.path));
-    const list = now.map(leaf => ({ ...leaf, change: !then ? 'same' : !then.has(leaf.path) ? 'added' : then.get(leaf.path) !== leaf.value ? 'changed' : 'same', old: then?.get(leaf.path) }));
-    if (then) then.forEach((value, path) => { if (!seen.has(path)) list.push({ path, value: '—', change: 'removed', old: value }); });
+    const list = now.map(leaf => { const prior = then?.get(leaf.path); return { path: leaf.path, value: leaf.value, change: !then ? 'same' : !prior ? 'added' : prior.key !== leaf.key ? 'changed' : 'same', old: prior?.value }; });
+    if (then) then.forEach((prior, path) => { if (!seen.has(path)) list.push({ path, value: '—', change: 'removed', old: prior.value }); });
     return list;
   }, [profile, before]);
   if (!profile) return <p className="wb-cfg-status" role={error ? 'alert' : 'status'}>{error || '正在读取配置…'}</p>;
