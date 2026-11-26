@@ -3,6 +3,7 @@ import { aggregate, boundedGraph, EMPTY_FILTER, Filter, idOf, intervalOf, LIMITS
 import { AnalysisBoard } from './analysis/AnalysisBoard';
 import { AggregatePane } from './analysis/AggregatePane';
 import { Graph } from './analysis/AnalysisGraph';
+import { BridgeView } from './analysis/BridgeView';
 import { CandidateList, TimelineList } from './analysis/AnalysisLists';
 import { AnalysisToolbar } from './analysis/AnalysisToolbar';
 import { EvidenceInspector } from './analysis/EvidenceInspector';
@@ -45,6 +46,9 @@ export default function Analysis({ runId, datasetId, onError }: { runId: string;
   const [timelinePage, setTimelinePage] = useState(0), [candidatePage, setCandidatePage] = useState(0), [nodePage, setNodePage] = useState(0), [groupPage, setGroupPage] = useState(0);
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null), [memberPage, setMemberPage] = useState(0);
   const [statusNote, setStatusNote] = useState(''), [applied, setApplied] = useState(false);
+  const [stageView, setStageView] = useState<'bridge' | 'lanes'>('bridge');
+  useEffect(() => { try { const saved = window.localStorage.getItem('wb-analysis-stage'); if (saved === 'lanes') setStageView('lanes'); } catch { /* storage may be blocked */ } }, []);
+  function chooseStage(next: 'bridge' | 'lanes') { setStageView(next); try { window.localStorage.setItem('wb-analysis-stage', next); } catch { /* ignore */ } }
   const appliedTimer = useRef(0);
   const groupRegionId = React.useId();
   const generation = useRef(0), evidenceGeneration = useRef(0), errorHandler = useRef(onError), evidenceAbort = useRef<AbortController | null>(null);
@@ -167,6 +171,36 @@ export default function Analysis({ runId, datasetId, onError }: { runId: string;
     return labels;
   }, [data]);
   const states = useMemo(() => Array.from(new Set([...rows, ...(data?.candidates ?? [])].map(stateOf))).sort(), [rows, data]);
+  // j / k step through the filtered candidate list (skipped while typing).
+  const stepRef = useRef<(delta: number) => void>(() => undefined);
+  stepRef.current = delta => {
+    if (!candidates.length) return;
+    const index = selection?.kind === 'candidate' ? candidates.findIndex(row => idOf(row) === selection.id) : -1;
+    const next = candidates[index < 0 ? (delta > 0 ? 0 : candidates.length - 1) : Math.min(candidates.length - 1, Math.max(0, index + delta))];
+    if (next && idOf(next) !== selection?.id) void inspect({ kind: 'candidate', id: idOf(next) });
+  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || (event.key !== 'j' && event.key !== 'k')) return;
+      if ((event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      event.preventDefault(); stepRef.current(event.key === 'j' ? 1 : -1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  // Offer candidates and process tags to the ⌘K palette while this view is open.
+  const inspectRef = useRef(inspect); inspectRef.current = inspect;
+  const filterRef = useRef(changeFilter); filterRef.current = changeFilter;
+  useEffect(() => {
+    const tags = Array.from(new Set((data?.changes ?? []).map(row => row.result?.tag).concat((data?.operations ?? []).map(row => row.mapping?.tag)).filter(Boolean).map(String))).sort();
+    const stateText: Record<string, string> = { supported_candidate: '支持', counterevidence_present: '存在反证', ambiguous: '存疑', unknown: '未知' };
+    const commands = [
+      ...tags.map(tag => ({ id: 'tag:' + tag, group: '标签', label: tag, hint: '按此标签筛选', keywords: 'tag filter', perform: () => { const next = { ...EMPTY_FILTER, text: tag }; setDraft(next); filterRef.current(next); } })),
+      ...(data?.candidates ?? []).slice(0, 200).map(row => ({ id: 'cand:' + idOf(row), group: '候选', label: idOf(row), hint: [stateText[stateOf(row)] ?? stateOf(row), row.rule_id].filter(Boolean).join(' · '), keywords: [row.operation_id, row.change_id, stateOf(row)].join(' '), perform: () => void inspectRef.current({ kind: 'candidate', id: idOf(row) }) })),
+    ];
+    window.dispatchEvent(new CustomEvent('wb-palette-commands', { detail: { source: 'analysis', commands } }));
+    return () => { window.dispatchEvent(new CustomEvent('wb-palette-commands', { detail: { source: 'analysis', commands: [] } })); };
+  }, [data]);
   function apply(event: React.FormEvent) {
     event.preventDefault(); if ((draft.from && !Number.isFinite(Date.parse(draft.from))) || (draft.to && !Number.isFinite(Date.parse(draft.to))) || (draft.from && draft.to && Date.parse(draft.from) > Date.parse(draft.to))) { setError('请填写有效时间，且开始时间不晚于结束时间。'); return; }
     changeFilter(draft); setError(''); syncUrl({ a_kind: draft.kind, a_state: draft.state });
@@ -208,12 +242,16 @@ export default function Analysis({ runId, datasetId, onError }: { runId: string;
         timeline={<TimelineList rows={slice(timeline, timelinePage)} page={timelinePage} count={timeline.length} meta={`操作 ${data.operations.length}/${data.totals.operations} · 变化 ${data.changes.length}/${data.totals.changes}`} selectedIds={selectedIds} onInspect={next => void inspect(next)} onPage={setTimelinePage} />}
         candidates={<CandidateList rows={slice(candidates, candidatePage)} page={candidatePage} count={candidates.length} totalLabel={`已读取 ${data.candidates.length}/${data.totals.candidates}`} selectedIds={selectedIds} selectionId={selection?.id} onInspect={next => void inspect(next)} onPage={setCandidatePage} />}
         stage={<section className="wb-card wb-graph-card" aria-label="关系图">
-          <div className="flex flex-wrap justify-between gap-2"><h3 className="font-semibold">观测关系图</h3><p className="text-xs tabular-nums" aria-live="polite">显示 {graph.nodes.length} / {data.totals.nodes} 个节点 · {graph.edges.length} / {data.totals.edges} 条连线</p></div>
+          <div className="wb-stage-head"><h3 className="font-semibold">{stageView === 'bridge' ? '双源桥接视图' : '观测关系图'}</h3>
+            <div className="wb-seg" role="group" aria-label="图视图"><button type="button" aria-pressed={stageView === 'bridge'} onClick={() => chooseStage('bridge')}>桥接</button><button type="button" aria-pressed={stageView === 'lanes'} onClick={() => chooseStage('lanes')}>分道</button></div>
+            <p className="text-xs tabular-nums" aria-live="polite">显示 {graph.nodes.length} / {data.totals.nodes} 个节点 · {graph.edges.length} / {data.totals.edges} 条连线</p></div>
           <div className="wb-legend-bar">
-            <p className="wb-legend-inline"><span className="wb-legend-net"><i className="wb-dot wb-dot-net" aria-hidden="true" />网络</span><span className="wb-legend-change"><i className="wb-dot wb-dot-change" aria-hidden="true" />变化</span><span className="wb-legend-sample"><i className="wb-dot wb-dot-sample" aria-hidden="true" />过程采样</span><span className="wb-legend-select"><i className="wb-dot wb-dot-select" aria-hidden="true" />已选关联</span></p>
+            {stageView === 'lanes' && <p className="wb-legend-inline"><span className="wb-legend-net"><i className="wb-dot wb-dot-net" aria-hidden="true" />网络</span><span className="wb-legend-change"><i className="wb-dot wb-dot-change" aria-hidden="true" />变化</span><span className="wb-legend-sample"><i className="wb-dot wb-dot-sample" aria-hidden="true" />过程采样</span><span className="wb-legend-select"><i className="wb-dot wb-dot-select" aria-hidden="true" />已选关联</span></p>}
             <p className="wb-clip" data-testid="analysis-clipping">已读取节点 {data.nodes.length} / {data.totals.nodes}、连线 {data.edges.length} / {data.totals.edges}；图外或因筛选隐藏的连线不会显示。{(['nodes', 'edges', 'operations', 'changes', 'candidates'] as const).some(key => data[key].length < data.totals[key]) ? '当前为局部视图，不代表完整结果；可扩展视图，更多记录请使用完整核查入口。' : '本次读取范围内的记录已完整载入。'}</p>
           </div>
-          <Graph showLegend={false} nodes={graph.nodes} edges={graph.edges} labels={nodeLabels} selectedIds={selectedIds} inspect={node => void inspect(relatedSelection(node, data.operations, data.changes))} />
+          {stageView === 'bridge'
+            ? <BridgeView nodes={graph.nodes} edges={graph.edges} operations={data.operations} changes={data.changes} candidates={data.candidates} selectedIds={selectedIds} focusId={selection?.kind === 'candidate' ? selection.id : undefined} inspectNode={node => void inspect(relatedSelection(node, data.operations, data.changes))} inspectCandidate={id => void inspect({ kind: 'candidate', id })} />
+            : <Graph showLegend={false} nodes={graph.nodes} edges={graph.edges} labels={nodeLabels} selectedIds={selectedIds} inspect={node => void inspect(relatedSelection(node, data.operations, data.changes))} />}
           <details><summary className="wb-link cursor-pointer rounded text-sm">节点列表（键盘选择）</summary><div className="mt-3 max-h-40 space-y-2 overflow-auto pr-1">{slice(graph.nodes, nodePage).map(node => <button type="button" key={node.id} className={control + ' block w-full break-all text-left'} onClick={() => void inspect(relatedSelection(node, data.operations, data.changes))}>{node.kind} · {node.event_id ?? node.id}</button>)}<Pager page={nodePage} count={graph.nodes.length} change={setNodePage} /></div></details>
         </section>}
         inspector={<EvidenceInspector selection={selection} selected={selected} evidence={evidence} evidenceBusy={evidenceBusy} onInspect={(next, offset) => void inspect(next, offset)} onClear={clearSelection} />}
