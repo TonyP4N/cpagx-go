@@ -4,7 +4,11 @@ import { control, JsonDetails, timeText } from './widgets';
 
 const kindLabel: Record<Selection['kind'], string> = { operation: '网络操作', change: '过程变化', candidate: '候选', node: '节点' };
 
-function shortHash(value: string) {
+const stateNames: Record<string, string> = { supported_candidate: '支持', counterevidence_present: '存在反证', ambiguous: '存疑', unknown: '未知', expected_change_observed: '观测到预期变化' };
+function stateLabel(state: string) { return stateNames[state] ?? state; }
+function stateTone(state: string) { return state === 'supported_candidate' || state === 'expected_change_observed' ? 'ok' : state === 'counterevidence_present' ? 'bad' : state === 'ambiguous' ? 'amb' : 'unk'; }
+
+export function shortHash(value: string) {
   return value.length > 16 ? value.slice(0, 8) + '…' + value.slice(-4) : value;
 }
 
@@ -17,7 +21,7 @@ function brief(item: unknown) {
   return String(item ?? '');
 }
 
-function humanPairs(row: Row): [string, string][] {
+export function humanPairs(row: Row): [string, string][] {
   const pairs: [string, string][] = [];
   const ref = row.source_ref ?? {};
   if (ref.raw_time != null) pairs.push(['原始时间', String(ref.raw_time)]);
@@ -77,8 +81,11 @@ export function EvidenceInspector({ selection, selected, evidence, evidenceBusy,
           <button type="button" className={control} aria-current={place === 'tech' ? 'true' : undefined} aria-expanded={place === 'tech'} onClick={() => focusPlace('tech')}>技术</button>
         </div>
         <p className="break-all font-mono text-xs">{selection.kind} · {selection.id}</p>
-        <div id="wb-inspector-summary" className="space-y-2">
-          <span className="wb-chip">{kindLabel[selection.kind]}</span>
+        <div id="wb-inspector-summary" className="wb-insp-summary">
+          <div className="wb-insp-head">
+            <span className="wb-chip">{kindLabel[selection.kind]}</span>
+            {selected && <span className={'wb-chip wb-state-chip is-' + stateTone(stateOf(selected))}><i className="wb-led" aria-hidden="true" />{stateLabel(stateOf(selected))}<span className="wb-mono">{stateOf(selected)}</span></span>}
+          </div>
           {selected && <>
             <dl className="wb-kv">
               <dt>状态</dt><dd>{stateOf(selected)}</dd>
@@ -87,13 +94,27 @@ export function EvidenceInspector({ selection, selected, evidence, evidenceBusy,
               {(selected.mapping?.asset_id || selected.result?.asset_id) && <><dt>资产</dt><dd>{selected.mapping?.asset_id ?? selected.result?.asset_id}</dd></>}
               {(selected.destination_endpoint || selected.source_endpoint) && <><dt>端点</dt><dd>{[selected.source_endpoint, selected.destination_endpoint].filter(Boolean).join(' → ')}</dd></>}
               {(selected.mapping?.tag || selected.result?.tag || selected.operation) && <><dt>标签</dt><dd>{selected.operation ?? selected.mapping?.tag ?? selected.result?.tag}</dd></>}
+              {selected.result && (selected.result.before !== undefined || selected.result.after !== undefined) && <><dt>变化</dt><dd className="wb-mono">{String(selected.result.before ?? '?')} → {String(selected.result.after ?? '?')}</dd></>}
+              {Array.isArray(selected.window) && selected.window.length === 2 && <><dt>关联窗口</dt><dd className="wb-mono">{timeText({ interval: selected.window })}</dd></>}
             </dl>
-            <p className="text-sm break-words">未知原因：{reasons.join('、') || '见完整记录'}；支持 {support.length}，反证 {counter.length}。</p>
-            {!!reasons.length && <div className="wb-chip-row">{reasons.map(reason => <span className="wb-chip wb-chip-muted" key={reason}>{reason}</span>)}</div>}
-            {!!support.length && <div><p className="text-xs text-slate-500">支持</p><ul className="mt-1 space-y-1 text-sm">{support.slice(0, 8).map((item: unknown, index: number) => <li key={index}>{brief(item)}</li>)}</ul></div>}
-            {!!counter.length && <div><p className="text-xs text-slate-500">反证</p><ul className="mt-1 space-y-1 text-sm">{counter.slice(0, 8).map((item: unknown, index: number) => <li key={index}>{brief(item)}</li>)}</ul></div>}
+            <div className="wb-ledger" aria-label="支持、反证与未知">
+              <section className="wb-ledger-col is-support" aria-label="支持">
+                <h4><span className="wb-ledger-glyph" aria-hidden="true">+</span>支持 <span className="wb-mono">{support.length}</span></h4>
+                {support.length ? <ul>{support.slice(0, 8).map((item: unknown, index: number) => <li key={index}>{brief(item)}</li>)}</ul> : <p>没有记录支持条目。</p>}
+                {support.length > 8 && <p>另有 {support.length - 8} 项，见完整记录。</p>}
+              </section>
+              <section className="wb-ledger-col is-counter" aria-label="反证">
+                <h4><span className="wb-ledger-glyph" aria-hidden="true">−</span>反证 <span className="wb-mono">{counter.length}</span></h4>
+                {counter.length ? <ul>{counter.slice(0, 8).map((item: unknown, index: number) => <li key={index}>{brief(item)}</li>)}</ul> : <p>没有记录反证。没有反证不等于已证实。</p>}
+                {counter.length > 8 && <p>另有 {counter.length - 8} 项，见完整记录。</p>}
+              </section>
+              <section className="wb-ledger-col is-unknown" aria-label="未知">
+                <h4><span className="wb-ledger-glyph" aria-hidden="true">?</span>未知原因：<span className="wb-mono">{reasons.length}</span> 项</h4>
+                {reasons.length ? <ul>{reasons.slice(0, 8).map(reason => <li key={reason} className="wb-mono">{reason}</li>)}</ul> : <p>没有记录未知原因；完整依据见下方原始记录。</p>}
+              </section>
+            </div>
           </>}
-          <div className="flex flex-wrap gap-2">
+          <div className="wb-insp-actions">
             {selected?.candidate_id && <>
               <button className={control} type="button" onClick={() => onInspect({ kind: 'operation', id: selected.operation_id })}>查看关联网络操作</button>
               <button className={control} type="button" onClick={() => onInspect({ kind: 'change', id: selected.change_id })}>查看关联过程变化</button>
@@ -101,27 +122,34 @@ export function EvidenceInspector({ selection, selected, evidence, evidenceBusy,
             <button className={control} type="button" onClick={onClear}>清除选择</button>
           </div>
           {selected && <JsonDetails value={selected} label="完整观测、支持、反证与未知原因" />}
-          {selection.kind === 'node' && <p className="text-sm text-slate-600">当前已读取范围没有关联的操作或变化。上方记录包含来源引用；尚未核验其原始内容，请使用完整分页核查定位相关操作。</p>}
+          {selection.kind === 'node' && <p className="wb-insp-note">当前已读取范围没有关联的操作或变化。上方记录包含来源引用；尚未核验其原始内容，请使用完整分页核查定位相关操作。</p>}
         </div>
         <div id="wb-inspector-evidence" className="space-y-2">
           {evidenceBusy && <p role="status" className="text-sm">正在核验原始记录…</p>}
           {evidence && <>
             <p className="text-sm" aria-live="polite">已核验原始记录：本页 {evidence.verified_original_evidence?.length ?? 0} 条{evidence.evidence_page ? ` / 共 ${evidence.evidence_page.total} 条` : ''}</p>
             {hashNote && <p role="status" className="text-xs">{hashNote}</p>}
-            <div className="space-y-2">{(evidence.verified_original_evidence ?? []).slice(0, 25).map((row: Row, index: number) => {
+            <div className="wb-raw-list">{(evidence.verified_original_evidence ?? []).slice(0, 25).map((row: Row, index: number) => {
               const sha = row.source_ref?.file_sha256 as string | undefined;
               const pairs = humanPairs(row);
-              return <div className="rounded border border-slate-200 p-3" key={index}>
-                <p className="mb-2 break-all text-xs">{sha ? '文件 SHA-256：' + sha : '来源文件槽：' + (row.source_ref?.source_slot ?? '未提供')} · 帧 {row.source_ref?.frame_number ?? '—'} · 记录 {row.source_ref?.record_number ?? '—'} · 列 {row.source_ref?.column ?? '—'}</p>
-                {sha && <p className="mb-2 text-xs">哈希 {shortHash(sha)} <button type="button" className="underline" onClick={() => void copyHash(sha)}>复制文件哈希</button></p>}
+              const ref = row.source_ref ?? {};
+              return <article className="wb-raw" key={index}>
+                <header className="wb-raw-head">
+                  <span className="wb-mono wb-raw-slot">{ref.source_slot ?? (ref.frame_number != null ? 'NETWORK' : ref.record_number != null ? 'PROCESS' : 'SOURCE')}</span>
+                  {ref.frame_number != null && <span className="wb-mono">帧 {ref.frame_number}</span>}
+                  {ref.record_number != null && <span className="wb-mono">记录 {ref.record_number}</span>}
+                  {ref.column && <span className="wb-mono">列 {ref.column}</span>}
+                </header>
+                <p className="wb-raw-file">{sha ? <><span>SHA-256</span><code title={sha}>{shortHash(sha)}</code><button type="button" className="wb-raw-copy" onClick={() => void copyHash(sha)}>复制文件哈希</button></> : <span>来源文件槽：{ref.source_slot ?? '未提供'}</span>}</p>
                 {!!pairs.length && <dl className="wb-kv">{pairs.map(([key, value]) => <React.Fragment key={key}><dt>{key}</dt><dd className="break-all">{value}</dd></React.Fragment>)}</dl>}
                 <JsonDetails value={row} label={`原始记录 ${(evidence.evidence_page?.offset ?? 0) + index + 1}`} />
-              </div>;
+              </article>;
             })}</div>
             {evidence.evidence_page && <div className="flex flex-wrap gap-2"><button className={control} type="button" disabled={!evidence.evidence_page.offset} onClick={() => onInspect(selection, Math.max(0, evidence.evidence_page.offset - 25))}>上一页原始证据</button><button className={control} type="button" disabled={!evidence.evidence_page.has_more} onClick={() => onInspect(selection, evidence.evidence_page.offset + evidence.evidence_page.returned)}>下一页原始证据</button></div>}
             {!evidence.evidence_page && (evidence.verified_original_evidence?.length ?? 0) > 25 && <p className="text-sm text-slate-600">旧接口返回超过 25 条原始记录，此处展示前 25 条；完整核查请使用核查入口。</p>}
           </>}
         </div>
+        <p className="wb-insp-boundary">候选是带支持、反证与未知的假设：协议响应不证明物理成功，时间接近不证明因果，不构成攻击结论。</p>
         {place === 'tech' && <div id="wb-inspector-tech">
           {evidence ? <JsonDetails value={{ selection: evidence.selection, time_configuration: evidence.time_configuration, source_ranges: evidence.source_ranges, quality: evidence.quality, config_version: evidence.config_version, config_fingerprint: evidence.config_fingerprint, limitations: evidence.limitations }} label="时间依据、配置版本与质量说明" /> : <p className="text-sm text-slate-500">选择带原始记录的操作、变化或候选后，可查看时间依据与配置指纹。</p>}
         </div>}

@@ -396,7 +396,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "audit":
 			s.serveAudit(w, r, p)
 		case "health":
-			s.serveOperations(w, r, p, parts)
+			if len(parts) == 2 && parts[1] == "workers" {
+				s.serveWorkerPresence(w, r)
+			} else {
+				s.serveOperations(w, r, p, parts)
+			}
 		default:
 			fail(w, 404, "not_found", "route not found")
 		}

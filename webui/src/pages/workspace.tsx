@@ -6,11 +6,17 @@ const Analysis = dynamic(() => import('../components/r20/Analysis'), { loading: 
 const Replay = dynamic(() => import('../components/r20/Replay'), { loading: () => <p role="status">正在打开回放…</p> });
 const Evaluation = dynamic(() => import('../components/r20/Evaluation'), { loading: () => <p role="status">正在打开评估…</p> });
 import ConfigDetails from '../components/r20/ConfigDetails';
+import { DatasetSummary } from '../components/r20/intake/DatasetSummary';
+import { SourceSlots } from '../components/r20/intake/SourceSlots';
+import { ConfigPanel } from '../components/r20/intake/ConfigPanel';
+import { PreflightPanel } from '../components/r20/intake/PreflightPanel';
+import { SubmitInterlock } from '../components/r20/intake/SubmitInterlock';
 import { DataStepper } from '../components/r20/DataStepper';
 import { StatusChip } from '../components/r20/StatusChip';
 import { TasksPanel } from '../components/r20/TasksPanel';
 import { WorkbenchShell } from '../components/r20/WorkbenchShell';
 import { sections, Section, readLocation, workbenchURL, stateLabels } from '../components/r20/navigation';
+import { EmptyState, SkeletonBlock } from '../components/r20/PanelState';
 
 type Row = Record<string, any>;
 type User = { id: string; username: string; role: 'admin' | 'analyst' | 'viewer' };
@@ -20,6 +26,8 @@ type Config = { id: string; kind: 'intake' | 'dual'; version: number; profile_sh
 type Run = { id: string; dataset_id: string; state: string; attempt?: number; config_version_id?: string; mode?: string; last_error?: string; attempt_history?: Row[]; progress?: {phase: string; attempts_registered: number; executions_exited: number; max_attempts: number; processed_records: null}; network_file_ids?: string[]; created_at?: string };
 type Preflight = { id: string; config_version_id?: string; snapshot_status?: string; snapshot_sha256?: string; snapshot_reason?: string; created_at?: string; report?: Row; snapshot?: Row };
 
+/** Views show their own errors inside the panel; the global banner is kept for shell and task actions. */
+const quietViewError = (_message: string) => {};
 const API = '/api/v3';
 
 class RequestError extends Error {
@@ -35,6 +43,7 @@ async function request<T = Row>(path: string, init: RequestInit = {}): Promise<T
     if (response.status === 401 && path !== '/session') window.dispatchEvent(new Event('cpag-session-expired'));
     throw new RequestError(response.status, value?.error?.code ?? 'request_failed', value?.error?.message ?? response.statusText, value);
   }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('wb-synced'));
   return value as T;
 }
 
@@ -442,7 +451,7 @@ export function Workspace({workbench = false}: {workbench?: boolean}) {
     if (location.pathname + location.search !== nextURL) history.pushState(null, '', nextURL);
   }
 
-  if (checking) return <main className={`${workbench ? 'workbench ' : ''}min-h-screen grid place-items-center text-slate-700`} aria-live="polite" role="status">正在检查登录状态…</main>;
+  if (checking) return <main className={`${workbench ? 'workbench wb-boot ' : 'text-slate-700 '}min-h-screen grid place-items-center`} aria-live="polite" role="status">{workbench ? <div className="wb-boot-card"><span className="wb-login-mark" aria-hidden="true" /><p className="wb-mono wb-faint">CPAGx</p><p>正在检查登录状态…</p><span className="wb-boot-bar" aria-hidden="true" /></div> : '正在检查登录状态…'}</main>;
 
   const showData = !workbench || view === 'datasets';
   const showTasks = !workbench || view === 'tasks';
@@ -465,12 +474,23 @@ export function Workspace({workbench = false}: {workbench?: boolean}) {
   const linkDataset = selectedDataset.current || dataset?.id || '';
   const linkRun = selectedRunId.current || selectedRun?.id || '';
   const stepDone = [Boolean(dataset), sourcesReady, hasDualConfig, preflightReady, canSubmitRun];
+  const selectedConfig = configs.find(item => item.id === configId);
+  const submitGates = [
+    { ok: sourcesReady, label: '原件齐备', detail: `网络抓包 ${networkFiles}/1–4 · 工艺 CSV ${processFiles.length}/1${processFiles.length && !processName.endsWith('.csv') ? ' · 工艺文件须为 CSV' : ''}` },
+    { ok: dualSelected, label: '双源配置已选择', detail: dualSelected && selectedConfig ? `dual v${selectedConfig.version} · ${(selectedConfig.config_fingerprint || '').slice(0, 8)}` : hasDualConfig ? '在版本配置中选择一个 dual 版本' : '需要先保存 dual 配置' },
+    { ok: preflightReady, label: '接收预检已选择', detail: preflightReady ? `预检 ${preflightId.slice(0, 12)}${preflightId.length > 12 ? '…' : ''} · 服务端将复核是否过期` : '运行新预检，或选择一次历史预检' },
+    { ok: canEdit, label: '写入权限', detail: canEdit ? `${dataset?.access ?? user?.role ?? ''} · 可提交运行` : '当前账号只读' },
+  ];
   const stepHints = [
     dataset ? '已打开数据集' : '请选择数据集',
     sourcesReady ? '已具备 1–4 个网络原件和 1 个工艺 CSV' : '需要 1–4 个网络原件和 1 个工艺 CSV',
     hasDualConfig ? '已有双源配置版本' : '需要保存双源配置',
     preflightReady ? '已选择当前预检' : '需要选择当前预检',
     canSubmitRun ? '可以提交' : '需补齐原件、双源配置、预检与写入权限',
+  ];
+  const paletteCommands = [
+    ...datasets.map(item => ({ id: 'ds:' + item.id, group: '数据集', label: item.name, hint: [item.batch, item.source_kind === 'synthetic' ? '合成数据' : '真实来源'].filter(Boolean).join(' · '), keywords: item.id, perform: () => openDataset(item.id) })),
+    ...runs.slice(0, 40).map(item => ({ id: 'run:' + item.id, group: '运行', label: item.id, hint: [stateLabels[item.progress?.phase || item.state] || item.state, item.mode === 'dual_source_replay' ? '回放' : '离线'].join(' · '), keywords: [item.state, item.mode].join(' '), perform: () => openRun(item.id) })),
   ];
   if (workbench) return <div className="workbench min-h-screen">
     <Head><title>CPAG · 双源分析工作台</title></Head>
@@ -495,65 +515,80 @@ export function Workspace({workbench = false}: {workbench?: boolean}) {
       onClearRun={clearRunSelection}
       onCopyRun={() => { if (selectedRun) void copyNotice(selectedRun.id, '已复制运行标识。'); }}
       onCopyLink={() => void copyNotice(location.href, '已复制当前工作台链接。')}
+      commands={paletteCommands}
       directory={<>
-                        <section className="rounded-xl border bg-white p-4 space-y-3" aria-label="数据集列表"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">数据集</h2><button type="button" onClick={() => void loadDatasets().catch(cause => setError(message(cause)))} className="text-sm underline">刷新</button></div>
+                        <section className="rounded-xl border p-4 space-y-3" aria-label="数据集列表"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">数据集</h2><button type="button" onClick={() => void loadDatasets().catch(cause => setError(message(cause)))}>刷新</button></div>
               {workbench && datasets.length >= 500 && <p>目录最多列出最近 500 个可访问数据集。</p>}{workbench && datasets.length > 0 && <label className="block text-xs">查找批次或数据集<input type="search" id="wb-dataset-search" name="dataset-search" autoComplete="off" placeholder="输入名称或批次…" value={directoryFilter} onChange={e => setDirectoryFilter(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>}
-              {visibleDatasets.length ? <ul className="space-y-2">{visibleDatasets.map(item => <li key={item.id}><button type="button" aria-label={`打开数据集 ${item.name}`} onClick={() => openDataset(item.id)} className={`w-full rounded-lg border p-3 text-left text-sm ${dataset?.id === item.id ? 'wb-selected' : 'border-slate-200'}`}><span className="block font-medium">{item.name}</span><span className="block text-slate-500">{workbench ? (item.source_kind === 'synthetic' ? '合成数据' : '真实来源 · 待核验') : item.source_kind + ' · ' + (item.verification_status ?? '待核验')}</span></button></li>)}</ul> : <p className="text-sm text-slate-500">{directoryFilter ? '没有匹配项，请更换搜索词。' : '暂无可访问数据集。'}</p>}
+              {visibleDatasets.length ? <ul className="space-y-2">{visibleDatasets.map(item => <li key={item.id}><button type="button" aria-label={`打开数据集 ${item.name}`} onClick={() => openDataset(item.id)} className={`w-full rounded-lg border p-3 text-left text-sm ${dataset?.id === item.id ? 'wb-selected' : ''}`}><span className="block font-medium">{item.name}</span><span className="block">{workbench ? (item.source_kind === 'synthetic' ? '合成数据' : '真实来源 · 待核验') : item.source_kind + ' · ' + (item.verification_status ?? '待核验')}</span></button></li>)}</ul> : <p className="text-sm">{directoryFilter ? '没有匹配项，请更换搜索词。' : '暂无可访问数据集。'}</p>}
             </section>
             {workbench && canCreateDataset && <button type="button" className="wb-add" aria-expanded={creating} onClick={() => setCreating(!creating)}>{creating ? '收起创建表单' : '＋ 创建数据集'}</button>}
-            {canCreateDataset && (!workbench || creating) && <section className="rounded-xl border bg-white p-4" aria-label="创建数据集"><h2 className="text-lg font-semibold mb-3">创建数据集</h2><form onSubmit={createDataset} className="space-y-3 text-sm">
+            {canCreateDataset && (!workbench || creating) && <section className="rounded-xl border p-4" aria-label="创建数据集"><h2 className="text-lg font-semibold mb-3">创建数据集</h2><form onSubmit={createDataset} className="space-y-3 text-sm">
               <label className="block">名称<input aria-label="数据集名称" name="dataset-name" autoComplete="off" required value={name} onChange={e => setName(e.target.value)} className="mt-1 w-full rounded border p-2" /></label>
               <label className="block">来源类型<select aria-label="来源类型" value={sourceKind} onChange={e => setSourceKind(e.target.value as 'synthetic' | 'real')} className="mt-1 w-full rounded border p-2"><option value="synthetic">合成</option><option value="real">真实待核验</option></select></label>
               <label className="block">来源说明<input aria-label="来源说明" name="source" autoComplete="off" value={source} onChange={e => setSource(e.target.value)} placeholder="运行前须补齐依据…" className="mt-1 w-full rounded border p-2" /></label>
               <label className="block">批次<input aria-label="批次" name="batch" autoComplete="off" value={batch} onChange={e => setBatch(e.target.value)} placeholder="运行前须补齐依据…" className="mt-1 w-full rounded border p-2" /></label>
               <label className="block">授权依据引用<input aria-label="授权依据引用" name="authorization-ref" autoComplete="off" value={authorizationRef} onChange={e => setAuthorizationRef(e.target.value)} className="mt-1 w-full rounded border p-2" /></label>
-              <button type="submit" disabled={Boolean(busy)} className="rounded bg-emerald-700 px-3 py-2 text-white disabled:bg-slate-400">创建数据集</button>
+              <button type="submit" disabled={Boolean(busy)} className="wb-primary">创建数据集</button>
             </form></section>}
           </>}
     >
       {error && <p role="alert" className="wb-alert rounded-lg border p-3 break-all">{error}<span className="block">检查当前选择和数据权限后重试。</span></p>}
       {notice && <p role="status" className="wb-notice rounded-lg border p-3 break-all">{notice}</p>}
-      {!user ? <section className="wb-login space-y-4" aria-label="登录"><h2 className="text-xl font-semibold">登录</h2><form onSubmit={login} className="space-y-3">
-        <label className="block text-sm">用户名<input aria-label="用户名" name="username" spellCheck={false} required value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" className="mt-1 w-full rounded border p-2" /></label>
-        <label className="block text-sm">密码<input aria-label="密码" name="password" required type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" className="mt-1 w-full rounded border p-2" /></label>
-        <button type="submit" disabled={Boolean(busy)} className="wb-primary">登录</button>
-      </form></section> : <>
+      {!user ? <section className="wb-login" aria-label="登录">
+        <div className="wb-login-brand"><span className="wb-login-mark" aria-hidden="true" /><div><p className="wb-mono wb-faint">CPAGx · OBSERVATION WORKBENCH</p><h2>登录</h2></div></div>
+        <p className="wb-login-lead">双源观测与证据核查工作台。访问范围由数据集授权决定。</p>
+        <form onSubmit={login} className="wb-login-form">
+        <label>用户名<input aria-label="用户名" name="username" spellCheck={false} required value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" /></label>
+        <label>密码<input aria-label="密码" name="password" required type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" /></label>
+        <button type="submit" disabled={Boolean(busy)} className="wb-primary">{busy ? <span className="wb-pulse" aria-hidden="true" /> : null}登录</button>
+      </form>
+        <p className="wb-login-foot">分析结论是带支持、反证与未知原因的假设，不构成攻击或因果判定。</p>
+      </section> : <>
         
                         {workbench && showData && <header className="wb-page-toolbar"><h2>数据与配置</h2><button type="button" onClick={() => document.dispatchEvent(new Event('wb-open-datasets'))}>{dataset?.name || '选择数据集'} ▾</button></header>}
                         {workbench && showData && dataset && <DataStepper done={stepDone} hints={stepHints} />}
-            {!dataset ? <section className="rounded-xl border bg-white p-6 text-slate-500">{loadingDataset ? <p role="status">正在读取数据集…</p> : workbench ? <><h3 className="font-semibold text-slate-800">选择工作批次</h3><p className="mt-1 text-sm">选择数据集后，可以核对输入、提交运行或打开已有证据。</p>{datasets.length > 0 && <ul className="wb-recent" aria-label="可打开的数据集">{datasets.slice(0,4).map(item => <li key={item.id}><button onClick={() => openDataset(item.id)}><strong>{item.name}</strong><span>{item.batch || '批次未声明'} · {item.source_kind === 'synthetic' ? '合成' : '真实待核验'}</span></button></li>)}</ul>}{!datasets.length && <p className="mt-3 text-sm">{canCreateDataset ? '选择“创建数据集”登记第一个批次。' : '请联系管理员授予数据集只读权限。'}</p>}</> : '选择左侧数据集查看文件、配置与运行。'}</section> : <>
-              {showData && <><section className="rounded-xl border bg-white p-5 space-y-2" id="wb-step-overview" aria-label="数据集详情"><h2 className="text-xl font-semibold">{dataset.name}</h2><dl className="grid gap-2 text-sm sm:grid-cols-2"><div><dt className="text-slate-500">来源类型 / 状态</dt><dd>{dataset.source_kind} / {dataset.verification_status ?? '待核验'}</dd></div><div><dt className="text-slate-500">访问权限</dt><dd>{dataset.access ?? user.role}</dd></div><div><dt className="text-slate-500">来源 / 批次</dt><dd>{codeText(dataset.source)} / {codeText(dataset.batch)}</dd></div><div><dt className="text-slate-500">授权依据引用</dt><dd>{codeText(dataset.authorization_ref)}</dd></div></dl><p className="text-xs text-slate-500 break-all">ID {dataset.id}</p></section>
-              <section className="rounded-xl border bg-white p-5 space-y-3" id="wb-step-files" aria-label="原始文件"><h2 className="text-lg font-semibold">原始文件</h2>{files.length ? <ul className="space-y-2 text-sm">{files.map(file => <li key={file.id} className="rounded border p-3"><span className="font-medium">{file.role} · {file.filename ?? file.name}</span><span className="block text-xs text-slate-500 break-all">{file.size_bytes} 字节 · SHA-256 {file.sha256}</span>{workbench ? <a className="wb-link block underline" href={API + `/datasets/${encodeURIComponent(dataset.id)}/files/${encodeURIComponent(file.id)}/download`} download>下载原件</a> : <button type="button" onClick={() => void download(`/datasets/${encodeURIComponent(dataset.id)}/files/${encodeURIComponent(file.id)}/download`, file.filename ?? file.name ?? 'source')} className="mt-2 text-emerald-800 underline">下载原件</button>}</li>)}</ul> : <p className="text-sm text-slate-500">尚无原始文件。</p>}
-                {canEdit && <form onSubmit={upload} className="grid gap-3 border-t pt-3 text-sm sm:grid-cols-[8rem_1fr_auto]"><label>文件角色<select aria-label="文件角色" value={uploadRole} onChange={e => setUploadRole(e.target.value as 'network' | 'process')} className="mt-1 w-full rounded border p-2"><option value="network">网络</option><option value="process">工艺</option></select></label><label>选择原始文件<input aria-label="选择原始文件" type="file" required accept={uploadRole === 'network' ? '.pcap,.pcapng' : '.csv,.xls,.xlsx'} onChange={e => { setUploadFile(e.target.files?.[0] ?? null); if (e.target.files?.[0]) { setPreflight(null); setPreflightId(''); setPreflightConfigId(''); } }} className="mt-1 block w-full text-sm" /></label><button type="submit" disabled={Boolean(busy) || !uploadFile} className="self-end rounded bg-emerald-700 px-3 py-2 text-white disabled:bg-slate-400">上传并校验</button></form>}
-              </section>
-              <section className="rounded-xl border bg-white p-5 space-y-3" id="wb-step-config" aria-label="版本配置与预检"><h2 className="text-lg font-semibold">版本配置与预检</h2><p className="text-sm text-slate-500">保存后生成不可变版本。工艺 Excel 是接收格式，不代表可直接分析。</p>
-                {canEdit && <form onSubmit={createConfig} className="space-y-3 text-sm">{workbench && <label className="block">从配置文件填入草稿<input type="file" name="config-file" accept=".json,application/json" onChange={async e => {
-                  const file = e.target.files?.[0]; if (!file) return;
-                  const current = dataVersion.current;
-                  if (file.size > 16 * 1024 * 1024) { setConfigError('配置超过 16 MiB，请选择正确的版本文件。'); return; }
-                  try { const text = await file.text(); if (current === dataVersion.current) { setConfigText(text); setConfigError(''); } }
-                  catch { if (current === dataVersion.current) setConfigError('无法读取配置文件，请重新选择。'); }
-                }} className="mt-1 block" /></label>}<label className="block">配置类型<select aria-label="配置类型" value={configKind} onChange={e => setConfigKind(e.target.value as 'intake' | 'dual')} className="mt-1 rounded border p-2"><option value="intake">接收预检</option><option value="dual">双源分析</option></select></label><label className="block">配置 JSON<textarea aria-label="配置 JSON" aria-invalid={!!configError} aria-describedby={configError ? "wb-config-error" : undefined} required value={configText} onChange={e => { setConfigText(e.target.value); setConfigError(''); }} rows={7} spellCheck={false} className="mt-1 w-full rounded border p-2 font-mono text-xs" /></label>{configError && <p id="wb-config-error" role="alert">{configError}</p>}<button type="submit" disabled={Boolean(busy)} className="rounded bg-slate-700 px-3 py-2 text-white disabled:bg-slate-400">保存新版本</button></form>}
-                <label className="block text-sm">选择配置版本<select aria-label="选择配置版本" value={configId} onChange={e => { const next = e.target.value; setConfigId(next); if (configs.find(item => item.id === next)?.kind === 'intake' && next !== preflightConfigId) { setPreflight(null); setPreflightId(''); setPreflightConfigId(''); } }} className="mt-1 w-full rounded border p-2"><option value="">选择版本</option>{configs.map(config => <option key={config.id} value={config.id}>{config.kind} v{config.version} · {config.id}</option>)}</select></label>
-                {workbench && configId && <ConfigDetails key={configId} datasetId={dataset.id} configId={configId} />}{configId && <p className="text-xs text-slate-500 break-all">配置指纹：{configs.find(item => item.id === configId)?.config_fingerprint ?? '未提供'}</p>}
-                <div id="wb-step-preflight">{canEdit && <button type="button" onClick={() => void validate()} disabled={Boolean(busy) || !configId || configs.find(item => item.id === configId)?.kind !== 'intake'} className="rounded border border-emerald-700 px-3 py-2 text-sm text-emerald-900 disabled:text-slate-400">运行接收预检</button>}</div>
-                {preflight && <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm" aria-label="预检报告"><p className="font-medium">预检状态：{preflight.status ?? '未说明'}</p><p>错误：{(preflight.errors ?? []).length} · 材料缺口：{(preflight.material_gaps ?? []).length}</p>{workbench && <p>覆盖范围 · {preflight.collection_range_status === 'unknown' ? '待核验' : preflight.collection_range_status}　原件已核验 {preflight.verified_file_count ?? 0} 件　待补材料 · {(preflight.material_gaps || []).join('、') || '无已报告缺口'}</p>}<details><summary className="cursor-pointer">查看完整预检报告</summary><pre className="mt-2 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(preflight, null, 2)}</pre></details></div>}
-                <label className="block text-sm">运行模式<select aria-label="运行模式" value={runMode} onChange={e => setRunMode(e.target.value)} className="ml-2 border rounded p-2"><option value="dual_source">离线双源分析（默认）</option><option value="dual_source_replay">顺序回放（显式配置）</option></select></label><p className="text-xs text-slate-600">回放需选择包含版本化 replay 参数的配置；历史快照只在任务完成并校验后提供。</p><p className="text-xs text-slate-600 break-all" aria-label="当前运行预检">运行将提交预检 ID：{preflightId || '未选择；由服务端判定'}</p>
-                <div className="border-t pt-3 text-sm" aria-label="历史预检报告"><h3 className="font-semibold">历史预检报告</h3>{preflights.length ? <ul className="mt-2 space-y-2">{preflights.map(item => <li key={item.id} className="flex flex-wrap items-center gap-2 rounded border p-2"><span className="break-all">{item.report?.status ?? '未说明'} · 快照 {item.snapshot_status ?? '待核'} · {item.id} · {date(item.created_at)}</span><button type="button" onClick={() => void showHistoricalPreflight(item.id)} className="underline">查看历史预检 {item.id}</button>{canEdit && <button type="button" onClick={() => { setPreflightId(item.id); setPreflightConfigId(item.config_version_id ?? ''); setPreflight({ ...item.report, preflight_id: item.id }); setNotice('已显式选择历史预检；服务端将核对当前文件与配置，过期记录会被拒绝。'); }} className="rounded border px-2 py-1">选择运行预检 {item.id}</button>}</li>)}</ul> : <p className="mt-2 text-slate-500">暂无历史预检。</p>}{historicalPreflight && <div className="mt-3 rounded border border-slate-200 p-3" aria-label="历史预检详情"><p>历史状态：{historicalPreflight.status ?? '未说明'} · 快照 {historicalPreflight.snapshot_status ?? '待核'}</p><pre className="mt-2 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(historicalPreflight, null, 2)}</pre></div>}</div>
-              </section>
-              <div id="wb-step-submit">{workbench && canEdit && <button className="wb-primary" disabled={Boolean(busy) || !canSubmitRun} onClick={() => void submitRun()}>提交双源运行</button>}{workbench && canEdit && !canSubmitRun && <p className="wb-cta-reason">{stepHints[4]}</p>}</div>
-              </>}
-              {showTasks && <TasksPanel runs={runs} selected={selectedRun} loading={loadingDataset && runs.length === 0} error={error} canEdit={canEdit} busy={Boolean(busy)} realSource={dataset.source_kind === 'real'} onRefresh={() => void refreshRuns()} onOpenDatasets={() => navigate('datasets')} onOpen={openRun} onCancel={() => void cancelRun()} onRetry={() => void retryRun()} onOpenResult={() => { if (selectedRun) navigate(selectedRun.mode === 'dual_source_replay' ? 'replay' : 'analysis'); }} onCopy={id => void copyNotice(id, '已复制运行标识。')} />}
+            {!dataset ? <section className="rounded-xl border p-6">{loadingDataset ? <p role="status">正在读取数据集…</p> : workbench ? <><h3 className="font-semibold">选择工作批次</h3><p className="mt-1 text-sm">选择数据集后，可以核对输入、提交运行或打开已有证据。</p>{datasets.length > 0 && <ul className="wb-recent" aria-label="可打开的数据集">{datasets.slice(0,4).map(item => <li key={item.id}><button onClick={() => openDataset(item.id)}><strong>{item.name}</strong><span>{item.batch || '批次未声明'} · {item.source_kind === 'synthetic' ? '合成' : '真实待核验'}</span></button></li>)}</ul>}{!datasets.length && <p className="mt-3 text-sm">{canCreateDataset ? '选择“创建数据集”登记第一个批次。' : '请联系管理员授予数据集只读权限。'}</p>}</> : '选择左侧数据集查看文件、配置与运行。'}</section> : <>
+              {showData && <div className="wb-intake">
+                <DatasetSummary dataset={dataset} role={user.role} />
+                <div className="wb-intake-grid">
+                  <SourceSlots files={files} canEdit={canEdit} busy={Boolean(busy)} uploadRole={uploadRole} uploadFile={uploadFile}
+                    downloadHref={file => API + `/datasets/${encodeURIComponent(dataset.id)}/files/${encodeURIComponent(file.id)}/download`}
+                    onRole={setUploadRole}
+                    onFile={file => { setUploadFile(file); if (file) { setPreflight(null); setPreflightId(''); setPreflightConfigId(''); } }}
+                    onUpload={event => void upload(event)} />
+                  <ConfigPanel datasetId={dataset.id} configs={configs} configId={configId} canEdit={canEdit} busy={Boolean(busy)}
+                    configKind={configKind} configText={configText} configError={configError}
+                    onSelect={next => { setConfigId(next); if (configs.find(item => item.id === next)?.kind === 'intake' && next !== preflightConfigId) { setPreflight(null); setPreflightId(''); setPreflightConfigId(''); } }}
+                    onKind={setConfigKind}
+                    onText={text => { setConfigText(text); setConfigError(''); }}
+                    onDraftFile={async file => {
+                      const current = dataVersion.current;
+                      if (file.size > 16 * 1024 * 1024) { setConfigError('配置超过 16 MiB，请选择正确的版本文件。'); return; }
+                      try { const text = await file.text(); if (current === dataVersion.current) { setConfigText(text); setConfigError(''); } }
+                      catch { if (current === dataVersion.current) setConfigError('无法读取配置文件，请重新选择。'); }
+                    }}
+                    onSave={event => void createConfig(event)} />
+                  <SubmitInterlock gates={submitGates} canEdit={canEdit} busy={Boolean(busy)} canSubmit={canSubmitRun} reason={canSubmitRun ? stepHints[4] : '尚缺：' + submitGates.filter(gate => !gate.ok).map(gate => gate.label).join('、')}
+                    runMode={runMode} preflightId={preflightId} realSource={dataset.source_kind === 'real'}
+                    onMode={setRunMode} onSubmit={() => void submitRun()} />
+                  <PreflightPanel canRun={configs.find(item => item.id === configId)?.kind === 'intake'} intakeSelected={configs.find(item => item.id === configId)?.kind === 'intake'}
+                    canEdit={canEdit} busy={Boolean(busy)} preflight={preflight} preflightId={preflightId} preflights={preflights} historical={historicalPreflight}
+                    onRun={() => void validate()}
+                    onShowHistory={id => void showHistoricalPreflight(id)}
+                    onChoose={item => { setPreflightId(item.id); setPreflightConfigId(item.config_version_id ?? ''); setPreflight({ ...item.report, preflight_id: item.id }); setNotice('已显式选择历史预检；服务端将核对当前文件与配置，过期记录会被拒绝。'); }} />
+                </div>
+              </div>}
+              {showTasks && <TasksPanel runs={runs} selected={selectedRun} loading={loadingDataset && runs.length === 0} error={error} canEdit={canEdit} busy={Boolean(busy)} realSource={dataset.source_kind === 'real'} onRefresh={() => void refreshRuns()} onOpenDatasets={() => navigate('datasets')} onOpen={openRun} onCancel={() => void cancelRun()} onRetry={() => void retryRun()} onOpenResult={() => { if (selectedRun) navigate(selectedRun.mode === 'dual_source_replay' ? 'replay' : 'analysis'); }} onCopy={id => void copyNotice(id, '已复制运行标识。')} configs={configs} />}
               {workbench && ['analysis','replay','evaluation'].includes(view) && <section className="wb-panel" aria-label="结果内容">
-                {loadingRun && !selectedRun ? <p role="status">正在读取运行…</p> : !selectedRun || selectedRun.state !== 'succeeded' ? <><h3>尚无可查看的运行结果</h3><p>在任务中心选择已完成的运行。失败或已取消的任务保留执行记录。</p><button className="wb-primary" onClick={() => navigate('tasks')}>去任务中心</button></> : view === 'replay' ? selectedRun.mode === 'dual_source_replay'
-                  ? <Replay key={selectedRun.id} datasetId={dataset.id} runId={selectedRun.id} onError={setError} />
-                  : <p>当前为离线运行。请在任务中心选择顺序回放任务查看历史。</p>
-                  : view === 'evaluation' ? <Evaluation canImport={canEdit} key={selectedRun.id} datasetId={dataset.id} runId={selectedRun.id} onError={setError} />
-                  : <Analysis key={selectedRun.id} datasetId={dataset.id} runId={selectedRun.id} onError={setError} />}
+                {loadingRun && !selectedRun ? <SkeletonBlock rows={4} label="正在读取运行…" /> : !selectedRun || selectedRun.state !== 'succeeded' ? <EmptyState code="NO RESULT" title="尚无可查看的运行结果" action={<button className="wb-primary" onClick={() => navigate('tasks')}>去任务中心</button>}><p>在任务中心选择已完成的运行。失败或已取消的任务保留执行记录。</p></EmptyState> : view === 'replay' ? selectedRun.mode === 'dual_source_replay'
+                  ? <Replay key={selectedRun.id} datasetId={dataset.id} runId={selectedRun.id} onError={quietViewError} />
+                  : <EmptyState code="OFFLINE RUN" title="当前为离线运行。" action={<button className="wb-btn" onClick={() => navigate('tasks')}>去任务中心</button>}><p>请在任务中心选择顺序回放任务查看历史。离线运行一次读完全部输入，没有按到达顺序保存的快照；它的终态结果在“分析结果”中查看。</p></EmptyState>
+                  : view === 'evaluation' ? <Evaluation canImport={canEdit} key={selectedRun.id} datasetId={dataset.id} runId={selectedRun.id} onError={quietViewError} />
+                  : <Analysis key={selectedRun.id} datasetId={dataset.id} runId={selectedRun.id} onError={quietViewError} />}
               </section>}
-              {workbench && view === 'access' && user.role !== 'admin' && <p role="alert">仅管理员可管理用户与授权。请联系数据集管理员。</p>}{showAccess && user.role === 'admin' && <section className="rounded-xl border bg-white p-5 space-y-3" aria-label="数据集授权"><h2 className="text-lg font-semibold">数据集授权</h2><form onSubmit={grantAcl} className="flex flex-wrap gap-2 text-sm"><select aria-label="授权用户" required value={aclUserId} onChange={e => setAclUserId(e.target.value)} className="rounded border p-2"><option value="">选择用户</option>{users.filter(item => item.role !== 'admin').map(item => <option key={item.id} value={item.id}>{item.username}</option>)}</select><select aria-label="授权级别" value={aclAccess} onChange={e => setAclAccess(e.target.value as 'viewer' | 'analyst')} className="rounded border p-2"><option value="viewer">只读</option><option value="analyst">分析</option></select><button type="submit" disabled={Boolean(busy) || !aclUserId} className="rounded bg-slate-700 px-3 py-2 text-white disabled:bg-slate-400">保存授权</button></form></section>}
+              {workbench && view === 'access' && user.role !== 'admin' && <p role="alert">仅管理员可管理用户与授权。请联系数据集管理员。</p>}{showAccess && user.role === 'admin' && <section className="rounded-xl border p-5 space-y-3" aria-label="数据集授权"><h2 className="text-lg font-semibold">数据集授权</h2><form onSubmit={grantAcl} className="flex flex-wrap gap-2 text-sm"><select aria-label="授权用户" required value={aclUserId} onChange={e => setAclUserId(e.target.value)} className="rounded border p-2"><option value="">选择用户</option>{users.filter(item => item.role !== 'admin').map(item => <option key={item.id} value={item.id}>{item.username}</option>)}</select><select aria-label="授权级别" value={aclAccess} onChange={e => setAclAccess(e.target.value as 'viewer' | 'analyst')} className="rounded border p-2"><option value="viewer">只读</option><option value="analyst">分析</option></select><button type="submit" disabled={Boolean(busy) || !aclUserId}>保存授权</button></form></section>}
             </>}
-        {showAccess && user.role === 'admin' && <section className="rounded-xl border bg-white p-5 space-y-3" aria-label="用户管理"><h2 className="text-lg font-semibold">用户管理</h2><form onSubmit={createUser} className="flex flex-wrap gap-3 text-sm"><label>新用户名<input aria-label="新用户名" name="new-username" autoComplete="off" spellCheck={false} required value={newUsername} onChange={e => setNewUsername(e.target.value)} className="ml-2 rounded border p-2" /></label><label>初始密码<input aria-label="初始密码" name="initial-password" autoComplete="new-password" required type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="ml-2 rounded border p-2" /></label><label>角色<select aria-label="新用户角色" value={newRole} onChange={e => setNewRole(e.target.value as User['role'])} className="ml-2 rounded border p-2"><option value="viewer">只读者</option><option value="analyst">分析员</option><option value="admin">管理员</option></select></label><button type="submit" disabled={Boolean(busy)} className="rounded bg-slate-700 px-3 py-2 text-white disabled:bg-slate-400">创建用户</button></form><p className="text-xs text-slate-500">数据集访问仍需单独授权。</p></section>}
+        {showAccess && user.role === 'admin' && <section className="rounded-xl border p-5 space-y-3" aria-label="用户管理"><h2 className="text-lg font-semibold">用户管理</h2><form onSubmit={createUser} className="flex flex-wrap gap-3 text-sm"><label>新用户名<input aria-label="新用户名" name="new-username" autoComplete="off" spellCheck={false} required value={newUsername} onChange={e => setNewUsername(e.target.value)} className="ml-2 rounded border p-2" /></label><label>初始密码<input aria-label="初始密码" name="initial-password" autoComplete="new-password" required type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="ml-2 rounded border p-2" /></label><label>角色<select aria-label="新用户角色" value={newRole} onChange={e => setNewRole(e.target.value as User['role'])} className="ml-2 rounded border p-2"><option value="viewer">只读者</option><option value="analyst">分析员</option><option value="admin">管理员</option></select></label><button type="submit" disabled={Boolean(busy)}>创建用户</button></form><p className="text-xs">数据集访问仍需单独授权。</p></section>}
       </>}
     </WorkbenchShell>
   </div>;
