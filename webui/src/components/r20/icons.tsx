@@ -14,6 +14,7 @@ const paths: Record<string, React.ReactNode> = {
   expand: <path d="M6 4l4 4-4 4" />,
   caret: <path d="M4.5 6.5L8 10l3.5-3.5" />,
   search: <><circle cx="7" cy="7" r="4.25" /><path d="M10.2 10.2L14 14" /></>,
+  more: <path d="M3.5 8h.01M8 8h.01M12.5 8h.01" strokeWidth="2.4" strokeLinecap="square" />,
 };
 
 export function Icon({ name, className }: { name: keyof typeof paths | string; className?: string }) {

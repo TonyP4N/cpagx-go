@@ -750,6 +750,10 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, U
 
 /* Main area and status bar. */
 .workbench .wb-main { height: auto; min-height: 0; padding: 20px; gap: 12px; background: var(--canvas); }
+/* The main area is the page's scroller. It must also be the containing block for absolutely positioned
+   descendants (e.g. .sr-only text), or they escape its clip, make the document itself scrollable, and
+   scrollIntoView then shifts the whole shell up and leaves blank canvas below the status bar. */
+.workbench .wb-main { position: relative; }
 .workbench .wb-frame { min-height: 0; }
 .workbench .wb-statusbar { height: 26px; flex: none; display: flex; align-items: stretch; background: var(--surface); border-top: 1px solid var(--line); color: var(--ink-muted); font-size: 11px; overflow: hidden; }
 .workbench .wb-statusbar > span { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-right: 1px solid var(--line); white-space: nowrap; }
@@ -1470,4 +1474,63 @@ html[data-theme="light"] .workbench .wb-palette-scrim { background: rgba(20, 24,
   .workbench .wb-topbar, .workbench .wb-navrail, .workbench .wb-statusbar, .workbench .wb-skip, .workbench .wb-drawer, .workbench .wb-drawer-mask { display: none !important; }
   .workbench .wb-app, .workbench .wb-main { height: auto; overflow: visible; }
   .workbench .wb-frame { display: block; }
+}
+
+/* ===== Top bar fit (2026-11-29): every value readable at every width ===== */
+/* Short values (config, run id) never truncate; the dataset name gives way first and keeps a floor.
+   Whatever still does not fit is in the 上下文与操作 disclosure, in full. */
+.workbench .wb-topbar { overflow: visible; }
+.workbench .wb-context-compact { flex: 0 1 auto; gap: 0; }
+.workbench .wb-crumb-dataset { flex: 0 1 auto; min-width: 7rem; }
+.workbench .wb-crumb-dataset .wb-crumb-value { max-width: 22rem; }
+.workbench .wb-crumb-config { flex: none; }
+.workbench .wb-context-config, .workbench .wb-context-run { max-width: none; overflow: visible; text-overflow: clip; }
+.workbench .wb-crumb-run { flex: 0 1 auto; min-width: 0; }
+.workbench .wb-crumb-run .wb-context-run { flex: none; }
+.workbench .wb-crumb-run .wb-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workbench .wb-top-actions { flex: none; }
+.workbench .wb-ctx-menu { position: relative; flex: none; height: 100%; display: flex; align-items: center; padding: 0 6px; border-left: 1px solid var(--line); }
+.workbench .wb-topbar .wb-ctx-toggle { width: 30px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink-muted); }
+.workbench .wb-topbar .wb-ctx-toggle:hover, .workbench .wb-topbar .wb-ctx-toggle[aria-expanded="true"] { color: var(--ink); border-color: var(--line-strong); }
+.workbench .wb-topbar .wb-ctx-toggle[aria-expanded="true"] { border-color: var(--accent); }
+.workbench .wb-ctx-panel { position: absolute; top: calc(100% + 1px); left: 0; z-index: 20; width: 360px; display: grid; gap: 12px; padding: 14px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--elev-3); animation: wb-ctx-in var(--motion-fast, 120ms) var(--ease-out, ease-out); }
+@keyframes wb-ctx-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.workbench .wb-ctx-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; margin: 0; font-size: 12.5px; line-height: 18px; }
+.workbench .wb-ctx-facts dt { font-size: 10px; line-height: 18px; letter-spacing: .08em; color: var(--ink-faint); }
+.workbench .wb-ctx-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.workbench .wb-ctx-facts dd .wb-chip { margin-top: 4px; white-space: normal; }
+.workbench .wb-topbar .wb-ctx-facts span { color: inherit; }
+.workbench .wb-ctx-runid { display: block; font-size: 11.5px; }
+.workbench .wb-ctx-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.workbench .wb-topbar .wb-ctx-actions button { height: 30px; padding: 0 10px; text-align: left; font-size: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; }
+.workbench .wb-topbar .wb-ctx-actions button:not(:disabled):hover { border-color: var(--accent); }
+.workbench .wb-topbar .wb-ctx-actions button:disabled { color: var(--ink-faint); }
+.workbench .wb-ctx-palette { display: none; }
+@media (max-width: 1439px) {
+  .workbench .wb-brand { width: auto; padding-right: 18px; }
+  .workbench .wb-top-label { display: none; }
+}
+@media (max-width: 1279px) {
+  .workbench .wb-crumb-key { display: none; }
+  .workbench .wb-crumb, .workbench .wb-context-compact button.wb-crumb { padding: 0 10px; }
+  .workbench .wb-topbar .wb-user small { display: none; }
+}
+@media (max-width: 1023px) {
+  .workbench .wb-palette-btn kbd { display: none; }
+  .workbench .wb-crumb, .workbench .wb-context-compact button.wb-crumb { padding: 0 8px; }
+  .workbench .wb-crumb-run { gap: 8px; }
+  .workbench .wb-topbar .wb-user { display: none; }
+  .workbench .wb-ctx-panel { position: fixed; top: 44px; left: auto; right: 8px; width: min(360px, calc(100vw - 16px)); }
+}
+@media (max-width: 640px) {
+  .workbench .wb-brand h1 { display: none; }
+  .workbench .wb-crumb-dataset { min-width: 5rem; }
+  .workbench .wb-crumb-run .wb-context-run { display: none; }
+  .workbench .wb-crumb-run .wb-chip { font-size: 0; gap: 0; padding: 0 4px; }
+}
+@media (max-width: 480px) {
+  .workbench .wb-crumb-run, .workbench .wb-top-actions .wb-palette-btn { display: none; }
+  .workbench .wb-topbar .wb-brand { padding: 0 10px; }
+  .workbench .wb-ctx-palette { display: block; }
+  .workbench .wb-top-actions { gap: 2px; padding: 0 6px; }
 }
