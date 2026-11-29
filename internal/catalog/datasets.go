@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/TonyP4N/cpagx-go/internal/jobapi"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -210,22 +211,95 @@ type fileInfo struct {
 	SHA       string    `json:"sha256"`
 	Size      int64     `json:"size_bytes"`
 	CreatedAt time.Time `json:"created_at"`
+	// Inventory is display-only; preflight and analysis never read it.
+	Inventory *sourceInventory `json:"inventory,omitempty"`
 }
+
+// inventoryBackfillPerRequest bounds how many older files one listing may count.
+const inventoryBackfillPerRequest = 2
 
 func (s *Server) files(r *http.Request, id string) []fileInfo {
 	out := []fileInfo{}
-	rows, e := s.DB.QueryContext(r.Context(), "SELECT f.id,f.role,f.filename,x.sha256,x.size_bytes,f.created_at FROM v3_dataset_files f JOIN v3_source_files x ON x.id=f.source_file_id WHERE f.dataset_id=$1 ORDER BY f.created_at", id)
+	type pending struct {
+		index            int
+		source, rel, sha string
+		size             int64
+	}
+	var missing []pending
+	if !s.hasInventoryColumn(r) {
+		// Before migration 020 the listing keeps its original shape.
+		rows, e := s.DB.QueryContext(r.Context(), "SELECT f.id,f.role,f.filename,x.sha256,x.size_bytes,f.created_at FROM v3_dataset_files f JOIN v3_source_files x ON x.id=f.source_file_id WHERE f.dataset_id=$1 ORDER BY f.created_at", id)
+		if e != nil {
+			return out
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var item fileInfo
+			if rows.Scan(&item.ID, &item.Role, &item.Filename, &item.SHA, &item.Size, &item.CreatedAt) == nil {
+				out = append(out, item)
+			}
+		}
+		return out
+	}
+	rows, e := s.DB.QueryContext(r.Context(), "SELECT f.id,f.role,f.filename,x.sha256,x.size_bytes,f.created_at,x.id,x.storage_path,x.inventory FROM v3_dataset_files f JOIN v3_source_files x ON x.id=f.source_file_id WHERE f.dataset_id=$1 ORDER BY f.created_at", id)
 	if e != nil {
 		return out
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var item fileInfo
-		if rows.Scan(&item.ID, &item.Role, &item.Filename, &item.SHA, &item.Size, &item.CreatedAt) == nil {
-			out = append(out, item)
+		var source, rel string
+		var raw []byte
+		if rows.Scan(&item.ID, &item.Role, &item.Filename, &item.SHA, &item.Size, &item.CreatedAt, &source, &rel, &raw) != nil {
+			continue
 		}
+		if len(raw) > 0 {
+			var inventory sourceInventory
+			if json.Unmarshal(raw, &inventory) == nil && inventory.Version == inventoryVersion {
+				item.Inventory = &inventory
+			}
+		}
+		if item.Inventory == nil {
+			missing = append(missing, pending{len(out), source, rel, item.SHA, item.Size})
+		}
+		out = append(out, item)
+	}
+	rows.Close()
+	// Try the uncounted files in a random order, so a file that keeps failing verification (and is
+	// therefore never stored) cannot hold the per-request budget and leave later files pending forever.
+	rand.Shuffle(len(missing), func(i, j int) { missing[i], missing[j] = missing[j], missing[i] })
+	for n, row := range missing {
+		if n >= inventoryBackfillPerRequest {
+			out[row.index].Inventory = &sourceInventory{Version: inventoryVersion, Status: "pending", Reason: "count_deferred", Basis: "older file; counted on a later listing"}
+			continue
+		}
+		inventory := s.backfillInventory(r, row.source, row.rel, row.sha, row.size)
+		out[row.index].Inventory = &inventory
 	}
 	return out
+}
+
+// hasInventoryColumn reports whether migration 020 is applied, so an API deployed ahead of its
+// migration keeps serving the original file catalogue instead of failing.
+func (s *Server) hasInventoryColumn(r *http.Request) bool {
+	var present bool
+	err := s.DB.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='v3_source_files' AND column_name='inventory')`).Scan(&present)
+	return err == nil && present
+}
+
+// backfillInventory counts a file uploaded before inventories existed. The bytes are re-hashed
+// first, so a count always belongs to the catalogued SHA-256. Failures are reported, not stored.
+func (s *Server) backfillInventory(r *http.Request, source, rel, sha string, size int64) sourceInventory {
+	path, e := s.verifiedFile(rel, sha, size)
+	if e != nil {
+		return sourceInventory{Version: inventoryVersion, Status: "unavailable", Reason: "source_verification_failed", Basis: "stored bytes did not match the catalogue; not counted"}
+	}
+	inventory := inventorySource(path, strings.ToLower(filepath.Ext(rel)))
+	if inventory.Status != "unavailable" {
+		if encoded, err := json.Marshal(inventory); err == nil {
+			_, _ = s.DB.ExecContext(r.Context(), "UPDATE v3_source_files SET inventory=$1 WHERE id=$2 AND inventory IS NULL", string(encoded), source)
+		}
+	}
+	return inventory
 }
 func (s *Server) listFiles(w http.ResponseWriter, r *http.Request, id string) {
 	respond(w, 200, map[string]any{"files": s.files(r, id)})
@@ -296,6 +370,9 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request, p *principal
 		fail(w, 503, "database_error", "file catalog unavailable")
 		return
 	}
+	// Counted from the verified temporary file before it is renamed into place.
+	inventory := inventorySource(temp.Name(), ext)
+	withInventory := s.hasInventoryColumn(r)
 	fileID, sourceID := newID(), newID()
 	rel := filepath.Join("inputs", "catalog", id, fileID+ext)
 	target := filepath.Join(s.Root, rel)
@@ -324,7 +401,12 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request, p *principal
 		fail(w, 404, "not_found", "dataset not found")
 		return
 	}
-	_, e = tx.ExecContext(r.Context(), "INSERT INTO v3_source_files(id,sha256,size_bytes,storage_path) VALUES($1,$2,$3,$4)", sourceID, sha, n, rel)
+	if withInventory {
+		inventoryJSON, _ := json.Marshal(inventory)
+		_, e = tx.ExecContext(r.Context(), "INSERT INTO v3_source_files(id,sha256,size_bytes,storage_path,inventory) VALUES($1,$2,$3,$4,$5)", sourceID, sha, n, rel, string(inventoryJSON))
+	} else {
+		_, e = tx.ExecContext(r.Context(), "INSERT INTO v3_source_files(id,sha256,size_bytes,storage_path) VALUES($1,$2,$3,$4)", sourceID, sha, n, rel)
+	}
 	if e == nil {
 		_, e = tx.ExecContext(r.Context(), "INSERT INTO v3_dataset_files(id,dataset_id,source_file_id,role,filename,idempotency_key,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)", fileID, id, sourceID, role, name, key, p.ID)
 	}
@@ -342,7 +424,11 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request, p *principal
 		fail(w, 503, "commit_unconfirmed", "retry with the same upload idempotency key")
 		return
 	}
-	respond(w, 201, map[string]any{"file": fileInfo{fileID, role, name, sha, n, time.Now().UTC()}})
+	created := fileInfo{fileID, role, name, sha, n, time.Now().UTC(), nil}
+	if withInventory {
+		created.Inventory = &inventory
+	}
+	respond(w, 201, map[string]any{"file": created})
 }
 func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, p *principal, dataset, fileID string) {
 	if !safeID.MatchString(fileID) {

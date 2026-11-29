@@ -24,7 +24,7 @@ export function AnalysisBoard({ timeline, candidates, timelineLabel = '时间线
   const close = () => { setInspectorOpen(false); window.setTimeout(() => reopenRef.current?.focus(), 0); };
   useEffect(() => { if (inspectorKey) setInspectorOpen(true); }, [inspectorKey]);
   useEffect(() => { const node = inspectorRef.current; node?.addEventListener('wb-close', close); return () => node?.removeEventListener('wb-close', close); }, []);
-  const tabs = [{ id: 'timeline', label: timelineLabel, body: timeline }, { id: 'candidates', label: candidatesLabel, body: candidates }, ...(extraTabs ?? [])];
+  const tabs = [{ id: 'timeline', label: timelineLabel, body: timeline }, ...(candidates ? [{ id: 'candidates', label: candidatesLabel, body: candidates }] : []), ...(extraTabs ?? [])];
   return <div className={`wb-board${!inspectorOpen ? ' inspector-closed' : ''}${contentFirst ? ' content-first' : ''}`} style={{ ['--wb-dock' as string]: dock + 'px', ['--wb-insp' as string]: inspectorWidth + 'px' }}>
     <section className="wb-dock" aria-label="列表面板">
       <div className="wb-board-tabs" role="tablist" aria-label="分析内容">{tabs.map((item, index) => <button key={item.id} id={`${uid}-${item.id}-tab`} type="button" role="tab" aria-controls={`${uid}-${item.id}-panel`} tabIndex={tab === item.id ? 0 : -1} aria-selected={tab === item.id} onClick={() => setTab(item.id)} onKeyDown={event => {
