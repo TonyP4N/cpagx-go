@@ -28,7 +28,18 @@ def main():
     high = datetime.fromisoformat(args.end.replace('Z', '+00:00')) if args.end else None
     sheet = openpyxl.load_workbook(args.workbook, read_only=True, data_only=True).active
     rows = sheet.iter_rows(values_only=True)
-    header = [str(h).strip() if h is not None else '' for h in next(rows)]
+    # SWaT workbooks carry a title block above the header (A6 Dec2019.xlsx: row 10).
+    header = []
+    for _ in range(50):
+        candidate = next(rows, None)
+        if candidate is None:
+            break
+        candidate = [str(h).strip() if h is not None else '' for h in candidate]
+        if args.time_column in candidate:
+            header = candidate
+            break
+    if not header:
+        sys.exit(f'no header row with {args.time_column!r} in the first 50 rows')
     wanted = [c.strip() for c in args.columns.split(',') if c.strip()]
     missing = [c for c in [args.time_column, *wanted] if c not in header]
     if missing:
