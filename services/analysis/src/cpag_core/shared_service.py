@@ -234,6 +234,16 @@ def query(output, binding, approval, key, request, *, deadline=None):
             if reader.run_manifest['mode'] != 'replay':
                 raise ValueError('service_replay_required')
             return reader.page('history/revisions', offset=request.get('after',0),limit=request.get('limit',100))
+        if action == 'signals':
+            from .signals import ReaderSource, summarize
+            number = request.get('snapshot')
+            if number is None:
+                source = ReaderSource(reader)
+            elif reader.run_manifest['mode'] != 'replay' or type(number) is not int or not 0 <= number < reader.run_manifest['counts']['snapshots']:
+                raise ValueError('service_snapshot_outside_history')
+            else:
+                source = ReaderSource(reader, 'history/snapshots', [number, 'analysis'])
+            return {'storage_format': core.FORMAT, 'snapshot': number, **summarize(source, synthetic=reader.run_manifest['synthetic'])}
         if action in ('selection','evidence'):
             return core.query_reader(output,reader, operation_id=request.get('operation'), change_id=request.get('change'), snapshot=request.get('snapshot'),trigger=request.get('trigger',False),ref_offset=request.get('ref_offset',0),ref_limit=request.get('ref_limit',100),deadline=deadline)
         raise ValueError('service_query_action_invalid')
