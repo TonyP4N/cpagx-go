@@ -113,6 +113,9 @@ def filter_capture(source, output, *, tags, servers=None, start=None, end=None):
     low = _epoch(start) if start else None
     high = _epoch(end) if end else None
     selected, total, digest = set(), 0, hashlib.sha256()
+    # A symbolic segment can straddle two TCP segments: search each payload together
+    # with the tail of the previous payload in the same direction (over-keeping is safe).
+    carry, overlap = {}, max(len(item) for item in needles) - 1
     first = last = None
     for number, when, header, frame in _records(source):
         digest.update(header)
@@ -130,7 +133,10 @@ def filter_capture(source, output, *, tags, servers=None, start=None, end=None):
             continue
         if servers and _ip(dst) not in servers:
             continue
-        if any(item in payload for item in needles):
+        direction = (src, sport, dst, dport)
+        window = carry.get(direction, b'') + payload
+        carry[direction] = window[-overlap:] if overlap else b''
+        if any(item in window for item in needles):
             selected.add(tuple(sorted(((src, sport), (dst, dport)))))
     kept, kept_numbers = 0, []
     out_digest = hashlib.sha256()
