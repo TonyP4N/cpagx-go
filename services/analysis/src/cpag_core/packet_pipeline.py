@@ -503,14 +503,40 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
             transport, index.raw_frame(frame) if transport.get('ethertype') == 0x86dd else None))
     unknown_transport = any(hides_transport(frame) for frame in frames)
     occurrences = defaultdict(int)
-    # Several CIP connections can share one TCP connection, each with its own sequence
-    # counter, and a reply carries the T->O id, not the request's O->T id. Without the
-    # Forward_Open that links them, pairing is only asserted for one id per direction.
-    connection_ids = defaultdict(set)
+    # Several CIP connections can share one TCP connection (normal for Logix clients),
+    # each with its own sequence counter, and a reply carries the T->O id, not the
+    # request's O->T id. A count seen from one id each way pairs by order as before.
+    # Where one count is used by several ids, replies are attributed through the
+    # O->T/T->O link learned from the unshared counts; otherwise they stay ambiguous.
+    def client_server_of(obs):
+        return obs['endpoints'] if obs['direction'] == 'request' else obs['endpoints'][::-1]
+    slot_ids = defaultdict(lambda: {'request': set(), 'response': set()})
     for obs in observations:
         if 'connection' in obs:
-            connection_ids[(tuple(sorted(obs['endpoints'])), obs['epoch'], obs['direction'])].add(obs['connection']['id'])
-    multiplexed = {key[:2] for key, ids in connection_ids.items() if len(ids) > 1}
+            slot_ids[(client_server_of(obs), obs['epoch'], obs['connection']['sequence'])][obs['direction']].add(obs['connection']['id'])
+    links = defaultdict(set)
+    for (client_server, epoch, _), ids in slot_ids.items():
+        if len(ids['request']) == 1 and len(ids['response']) == 1:
+            (request_id,), (reply_id,) = ids['request'], ids['response']
+            links[(client_server, epoch, 'response', reply_id)].add(request_id)
+            links[(client_server, epoch, 'request', request_id)].add(reply_id)
+    def channel(obs):
+        """None for an unshared count; the O->T id for a shared one; False if unattributable."""
+        slot = (client_server_of(obs), obs['epoch'], obs['connection']['sequence'])
+        ids = slot_ids[slot]
+        if len(ids['request']) <= 1 and len(ids['response']) <= 1:
+            return None
+        if obs['direction'] == 'request':
+            return obs['connection']['id']
+        request_ids = links.get(slot[:2] + ('response', obs['connection']['id']), set())
+        if len(request_ids) != 1:
+            return False
+        (request_id,) = request_ids
+        return request_id if links.get(slot[:2] + ('request', request_id)) == {obs['connection']['id']} else False
+    shared_unresolved = set()
+    for obs in observations:
+        if 'connection' in obs and channel(obs) is False:
+            shared_unresolved.add((client_server_of(obs), obs['epoch'], obs['connection']['sequence']))
     events = []
     def association(i, status, reason):
         observations[i]['association_status'] = status
@@ -524,14 +550,16 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
             # Class 3 connected messaging: a reply echoes the request's sequence count on
             # the same TCP connection. Counts wrap at 16 bits, so the n-th request with a
             # count pairs with the n-th reply carrying it (per direction, stream order).
-            slot = (client_server, obs['epoch'], obs['direction'], obs['connection']['sequence'])
+            lane = channel(obs)
+            unresolved = (client_server, obs['epoch'], obs['connection']['sequence']) in shared_unresolved
+            slot = (client_server, obs['epoch'], obs['direction'], obs['connection']['sequence'], lane)
             occurrence = occurrences[slot]; occurrences[slot] += 1
             key = (client_server, obs['epoch'], obs['session_handle'], 'connected',
-                   obs['connection']['sequence'], occurrence, obs['service'])
+                   obs['connection']['sequence'], occurrence, obs['service'], lane)
         else:
             key = (client_server, obs['epoch'], obs['session_handle'], obs['sender_context'], obs['service'])
         flow_epoch = (tuple(sorted(endpoints)), obs['epoch'])
-        if not unknown_transport and flow_epoch not in blocked and not (connected and flow_epoch in multiplexed) and (connected or obs['sender_context'] != '0000000000000000'):
+        if not unknown_transport and flow_epoch not in blocked and not (connected and unresolved) and (connected or obs['sender_context'] != '0000000000000000'):
             groups[key].append(i)
         event = {'schema_version':'1.0.0', 'synthetic':synthetic, 'event_id':'packet-'+fingerprint([obs['endpoints'],obs['epoch'],obs['stream_sequence'],obs['pdu_sha256']] if replay else obs),
                  'source_ref':obs['source_refs'][0], 'event_time':None, 'ingest_time':None,
@@ -546,8 +574,8 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
             association(i, 'unsupported', 'unknown_transport_in_capture')
         elif (tuple(sorted(endpoints)), obs['epoch']) in blocked:
             association(i, 'unsupported', 'rejected_stream_in_connection_epoch')
-        elif connected and flow_epoch in multiplexed:
-            association(i, 'unsupported', 'multiple_cip_connections_in_tcp_connection')
+        elif connected and unresolved:
+            association(i, 'ambiguous', 'sequence_count_shared_by_cip_connections')
         elif not connected and obs['sender_context'] == '0000000000000000':
             association(i, 'unsupported', 'zero_sender_context')
     # A router failure reply (0xd2) carries the outer service only: it joins the one
@@ -565,7 +593,7 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
         if key[3] == 'connected':
             # Ordinal pairing of a reused count holds only if no reply (or request) is
             # missing; with unequal counts the n-th reply may answer another request.
-            counts = [occurrences[(key[0], key[1], side, key[4])] for side in ('request', 'response')]
+            counts = [occurrences[(key[0], key[1], side, key[4], key[7])] for side in ('request', 'response')]
             if counts[0] != counts[1] and max(counts) > 1:
                 for i in members:
                     association(i, 'ambiguous', 'reused_sequence_count_unbalanced')
