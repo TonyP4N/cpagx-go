@@ -73,6 +73,19 @@ class LogixDecodeTests(unittest.TestCase):
         decoded = decode_logix_payload(fx.send_unit(fx.cip_request(0x4c, b'\x20\xb2\x25\x00\x21\x00'), 1, 1))
         self.assertEqual((decoded['operation'], decoded['logical_path']), ('object_specific_service', {'class': 0xb2, 'instance': 0x21}))
 
+    def test_bool_nonzero_is_one_and_attribute_path_kept(self):
+        decoded = decode_logix_payload(fx.send_unit(fx.write_tag('HMI_P101.Cmd', 0xc1, b'\xff'), 1, 1))
+        self.assertEqual((decoded['value'], decoded['value_hex']), (1, 'ff'))
+        decoded = decode_logix_payload(fx.send_unit(fx.cip_request(0x10, b'\x20\x01\x24\x01\x30\x01', b'\x01\x00'), 1, 1))
+        self.assertEqual(decoded['path'], {'class': 1, 'instance': 1, 'attribute': 1})
+
+    def test_connection_manager_codes_only_on_connection_manager(self):
+        # 0x4e on a tag is Read_Modify_Write_Tag (it writes), never a Forward_Close.
+        with self.assertRaisesRegex(CaptureError, 'read_modify_write_tag_unsupported'):
+            decode_logix_payload(fx.send_unit(fx.cip_request(0x4e, fx.symbolic('HMI_P101.Cmd'), b'\x02\x00' + b'\x01\x00\xfe\xff'), 1, 1))
+        with self.assertRaisesRegex(CaptureError, 'cip_service_unsupported'):
+            decode_logix_payload(fx.send_rr(fx.cip_request(0x54, b'\x20\x02\x24\x01', b'\0' * 36)))
+
     def test_fail_closed_variants(self):
         for cip, reason in ((fx.cip_request(0x4b, fx.symbolic('X')), 'cip_service_unsupported'),
                             (fx.cip_request(0x4c, b'\x20\x6b', b'\x01\x00'), 'tag_service_path_incomplete'),
@@ -97,6 +110,17 @@ class LogixPipelineTests(unittest.TestCase):
         self.assertEqual([(o['tag'], o['value']) for o in writes], [('HMI_FIT101.Sim', 1), ('HMI_FIT101.Sim_PV', 2.5)])
         self.assertTrue(all(o['association_status'] == 'matched' for o in result['observations']))
         self.assertEqual(len(result['graph']['edges']), 8)
+
+    def test_multiplexed_cip_connections_are_not_paired(self):
+        talk = fx.Conversation('192.168.1.30', '192.168.1.10', 61600, mirror=False)
+        talk.syn(0)
+        talk.request(1.00, fx.send_unit(fx.write_tag('HMI_A', 0xc3, b'\x01\x00'), 0x11, 1))
+        talk.request(1.01, fx.send_unit(fx.write_tag('HMI_B', 0xc3, b'\x02\x00'), 0x12, 1))
+        talk.reply(1.02, fx.send_unit(fx.cip_reply(0x4d, status=0), 0x22, 1))
+        talk.reply(1.03, fx.send_unit(fx.cip_reply(0x4d, status=5), 0x21, 1))
+        result = self.analyze(talk.frames)
+        self.assertEqual(result['graph']['edges'], [])
+        self.assertEqual({o['association_reason'] for o in result['observations']}, {'multiple_cip_connections_in_tcp_connection'})
 
     def test_object_specific_reply_takes_request_operation(self):
         talk = fx.Conversation('192.168.1.200', '192.168.1.10', 61500, mirror=False)
@@ -208,6 +232,22 @@ class CaptureFilterTests(unittest.TestCase):
             tags = [o.get('tag') for o in result['observations'] if o['direction'] == 'request']
             self.assertEqual(tags, ['HMI_FIT101.Sim', 'HMI_FIT101.Sim_PV'])
             self.assertEqual(filter_capture(source, d / 'none.pcap', tags=['HMI_FIT101.Sim_PV'], servers=['192.168.1.99'])['output']['frames'], 0)
+
+    def test_filter_finds_tag_split_across_tcp_segments(self):
+        with tempfile.TemporaryDirectory() as directory:
+            d = Path(directory)
+            talk = fx.Conversation('192.168.1.201', '192.168.1.10', 50300, mirror=False)
+            talk.syn(0)
+            pdu = fx.send_unit(fx.write_tag('HMI_FIT101.Sim_PV', 0xca, struct.pack('<f', 2.5)), 7, 1)
+            cut = pdu.index(b'FIT101')  # split inside the symbolic name
+            talk.request(1.0, pdu[:cut])
+            talk.request(1.001, pdu[cut:])
+            talk.reply(1.01, fx.send_unit(fx.cip_reply(0x4d), 8, 1))
+            (d / 'split.pcap').write_bytes(fx.pcap(talk.frames))
+            manifest = filter_capture(d / 'split.pcap', d / 'kept.pcap', tags=['HMI_FIT101.Sim_PV'])
+            self.assertEqual(manifest['output']['frames'], len(talk.frames))
+            result = analyze_capture(str(d / 'kept.pcap'), synthetic=True, extended=True)
+            self.assertEqual([o.get('tag') for o in result['observations'] if o['direction'] == 'request'], ['HMI_FIT101.Sim_PV'])
 
 
 if __name__ == '__main__':

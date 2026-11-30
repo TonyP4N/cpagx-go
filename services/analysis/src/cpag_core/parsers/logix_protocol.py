@@ -113,14 +113,16 @@ def decode_typed(data):
         return {'code': code, 'name': 'STRUCT', 'structure_handle': int.from_bytes(data[2:4], 'little')}, None, 4
     _need(code in ATOMIC, 'cip_data_type_unsupported')
     name, fmt, size = ATOMIC[code]
-    return {'code': code, 'name': name}, (fmt, size), 2
+    return {'code': code, 'name': name}, (fmt, size, code), 2
 
 
 def _scalar(layout, data):
-    fmt, size = layout
+    fmt, size, code = layout
     if len(data) != size:
         return None
     value = struct.unpack(fmt, data)[0]
+    if code == 0xc1:
+        return 1 if value else 0  # Logix treats any nonzero BOOL byte as 1; value_hex keeps the byte
     return _number(value)
 
 
@@ -148,9 +150,13 @@ def decode_cip_request(cip, base):
         route = tail[2:]
         inner['routing'] = {'via': 'unconnected_send', 'route_path_hex': route.hex()}
         return inner
-    if service in CONTROL_SERVICES:
-        return {'control': CONTROL_SERVICES[service]}
     decoded_path = parse_path(path)
+    if service in CONTROL_SERVICES:
+        # Connection management only when addressed to the Connection Manager; on a
+        # tag the same codes mean something else (0x4e = Read_Modify_Write_Tag).
+        _need(decoded_path == {'logical': {'class': 6, 'instance': 1}},
+              'read_modify_write_tag_unsupported' if service == 0x4e and 'tag' in decoded_path else 'cip_service_unsupported')
+        return {'control': CONTROL_SERVICES[service]}
     logical = decoded_path.get('logical', {})
     if service in TAG_SERVICES and 'tag' not in decoded_path and logical.get('class') != SYMBOL_CLASS:
         # 0x4c/0x4d are object-specific codes: on another class (e.g. SCADA polls on
@@ -186,6 +192,9 @@ def decode_cip_request(cip, base):
         _need({'class', 'instance', 'attribute'} <= set(logical), 'attribute_path_incomplete')
         _need(service != 0x0e or not data, 'get_request_data_unsupported')
         result.update(operation=ATTRIBUTE_SERVICES[service], logical_path=logical)
+        if set(logical) == {'class', 'instance', 'attribute'} and max(logical.values()) <= 255:
+            # Same shape the strict subset emits, so attribute mappings keep matching.
+            result['path'] = {'class': logical['class'], 'instance': logical['instance'], 'attribute': logical['attribute']}
     elif service in OPAQUE_SERVICES:
         result.update(operation=OPAQUE_SERVICES[service], **decoded_path)
         if 'logical' in result:

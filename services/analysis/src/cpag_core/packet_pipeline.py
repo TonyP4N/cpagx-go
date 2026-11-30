@@ -473,6 +473,14 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
             transport, index.raw_frame(frame) if transport.get('ethertype') == 0x86dd else None))
     unknown_transport = any(hides_transport(frame) for frame in frames)
     occurrences = defaultdict(int)
+    # Several CIP connections can share one TCP connection, each with its own sequence
+    # counter, and a reply carries the T->O id, not the request's O->T id. Without the
+    # Forward_Open that links them, pairing is only asserted for one id per direction.
+    connection_ids = defaultdict(set)
+    for obs in observations:
+        if 'connection' in obs:
+            connection_ids[(tuple(sorted(obs['endpoints'])), obs['epoch'], obs['direction'])].add(obs['connection']['id'])
+    multiplexed = {key[:2] for key, ids in connection_ids.items() if len(ids) > 1}
     events = []
     def association(i, status, reason):
         observations[i]['association_status'] = status
@@ -492,7 +500,8 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
                    obs['connection']['sequence'], occurrence, obs['service'])
         else:
             key = (client_server, obs['epoch'], obs['session_handle'], obs['sender_context'], obs['service'])
-        if not unknown_transport and (tuple(sorted(endpoints)), obs['epoch']) not in blocked and (connected or obs['sender_context'] != '0000000000000000'):
+        flow_epoch = (tuple(sorted(endpoints)), obs['epoch'])
+        if not unknown_transport and flow_epoch not in blocked and not (connected and flow_epoch in multiplexed) and (connected or obs['sender_context'] != '0000000000000000'):
             groups[key].append(i)
         event = {'schema_version':'1.0.0', 'synthetic':synthetic, 'event_id':'packet-'+fingerprint([obs['endpoints'],obs['epoch'],obs['stream_sequence'],obs['pdu_sha256']] if replay else obs),
                  'source_ref':obs['source_refs'][0], 'event_time':None, 'ingest_time':None,
@@ -507,6 +516,8 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
             association(i, 'unsupported', 'unknown_transport_in_capture')
         elif (tuple(sorted(endpoints)), obs['epoch']) in blocked:
             association(i, 'unsupported', 'rejected_stream_in_connection_epoch')
+        elif connected and flow_epoch in multiplexed:
+            association(i, 'unsupported', 'multiple_cip_connections_in_tcp_connection')
         elif not connected and obs['sender_context'] == '0000000000000000':
             association(i, 'unsupported', 'zero_sender_context')
     claims, edges = [], []
