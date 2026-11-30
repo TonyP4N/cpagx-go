@@ -207,6 +207,10 @@ def out_of_scope_reason(transport, raw=None):
             ipv6 = raw[l2:]
             if len(ipv6) >= 40 and ipv6[0] >> 4 == 6 and ipv6[6] not in (0, 6, 43, 44, 50, 51, 60):
                 return 'ipv6_non_tcp'
+            # IPv6 TCP without extension headers: out of scope unless either port is 44818.
+            if len(ipv6) >= 44 and ipv6[0] >> 4 == 6 and ipv6[6] == 6 and 44818 not in (
+                    int.from_bytes(ipv6[40:42], 'big'), int.from_bytes(ipv6[42:44], 'big')):
+                return 'ipv6_tcp_other_port'
     return None
 
 
@@ -461,10 +465,13 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
             blocked.add((flow, epoch))
     groups = defaultdict(list)
     # Out-of-scope frames (counted in `ignored`) cannot hide an ENIP segment.
-    unknown_transport = any('source_port' not in item_ref_transport for item_ref_transport in
-                            (f['transport'] for f in frames)
-                            if not (extended and out_of_scope_reason(item_ref_transport,
-                                    index.raw_frame(f) if item_ref_transport.get('ethertype') == 0x86dd else None)))
+    def hides_transport(frame):
+        transport = frame['transport']
+        if 'source_port' in transport:
+            return False
+        return not (extended and out_of_scope_reason(
+            transport, index.raw_frame(frame) if transport.get('ethertype') == 0x86dd else None))
+    unknown_transport = any(hides_transport(frame) for frame in frames)
     occurrences = defaultdict(int)
     events = []
     def association(i, status, reason):

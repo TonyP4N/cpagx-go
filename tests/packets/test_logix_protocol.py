@@ -64,9 +64,15 @@ class LogixDecodeTests(unittest.TestCase):
         self.assertEqual(decode_logix_payload(fx.register_session())['control'], 'register_session')
         self.assertEqual(decode_logix_payload(fx.forward_open())['control'], 'forward_open')
 
+    def test_instance_addressed_read_tag(self):
+        # SCADA hosts read Logix tags by symbol instance (20 b2 25 00 21 00); no name on the wire.
+        decoded = decode_logix_payload(fx.send_unit(fx.cip_request(0x4c, b'\x20\xb2\x25\x00\x21\x00', b'\x01\x00'), 1, 1))
+        self.assertEqual((decoded['operation'], decoded['logical_path']), ('read_tag', {'class': 0xb2, 'instance': 0x21}))
+        self.assertNotIn('tag', decoded)
+
     def test_fail_closed_variants(self):
         for cip, reason in ((fx.cip_request(0x4b, fx.symbolic('X')), 'cip_service_unsupported'),
-                            (fx.cip_request(0x4d, b'\x20\x01\x24\x01', b'\xca\x00\x01\x00' + b'\0' * 4), 'tag_service_requires_symbolic_path'),
+                            (fx.cip_request(0x4c, b'\x30\x01', b'\x01\x00'), 'tag_service_path_incomplete'),
                             (fx.cip_request(0x4d, fx.symbolic('X'), b'\xca\x00\x01\x00\x00'), 'write_tag_length_mismatch'),
                             (fx.cip_request(0x4c, b'\x91\x05ab'), 'truncated_symbolic_segment')):
             with self.assertRaisesRegex(CaptureError, reason):
@@ -88,6 +94,17 @@ class LogixPipelineTests(unittest.TestCase):
         self.assertEqual([(o['tag'], o['value']) for o in writes], [('HMI_FIT101.Sim', 1), ('HMI_FIT101.Sim_PV', 2.5)])
         self.assertTrue(all(o['association_status'] == 'matched' for o in result['observations']))
         self.assertEqual(len(result['graph']['edges']), 8)
+
+    def test_ipv6_tcp_on_other_ports_is_out_of_scope(self):
+        def ipv6_tcp(dport):
+            tcp = struct.pack('!HHIIBBHHH', 50000, dport, 1, 1, 0x50, 0x18, 4096, 0, 0) + b'x'
+            header = struct.pack('!IHBB', 6 << 28, len(tcp), 6, 64) + b'\xfe\x80' + b'\0' * 14 + b'\xfe\x80' + b'\0' * 14
+            return fx.ethernet(header + tcp, ethertype=b'\x86\xdd')
+        result = self.analyze(fx.attack_like_capture() + [(0.4, ipv6_tcp(445))])
+        self.assertEqual(result['ignored']['out_of_scope_frames']['ipv6_tcp_other_port'], 1)
+        self.assertTrue(all(o['association_status'] == 'matched' for o in result['observations']))
+        result = self.analyze(fx.attack_like_capture() + [(0.4, ipv6_tcp(44818))])
+        self.assertTrue(all(o['association_reason'] == 'unknown_transport_in_capture' for o in result['observations']))
 
     def test_strict_mode_is_unchanged(self):
         result = self.analyze(fx.attack_like_capture(), extended=False)

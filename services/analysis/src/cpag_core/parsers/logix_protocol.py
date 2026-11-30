@@ -151,8 +151,12 @@ def decode_cip_request(cip, base):
         return {'control': CONTROL_SERVICES[service]}
     decoded_path = parse_path(path)
     if service in TAG_SERVICES:
-        _need('tag' in decoded_path, 'tag_service_requires_symbolic_path')
-        result.update(operation=TAG_SERVICES[service], tag=decoded_path['tag'])
+        if 'tag' in decoded_path:
+            result.update(operation=TAG_SERVICES[service], tag=decoded_path['tag'])
+        else:
+            # Logix also addresses tags by symbol instance (class 0x6b/0xb2 ...); no name is on the wire.
+            _need({'class', 'instance'} <= set(decoded_path['logical']), 'tag_service_path_incomplete')
+            result.update(operation=TAG_SERVICES[service], logical_path=decoded_path['logical'])
         if service == 0x4c:
             _need(len(data) == 2, 'read_tag_request_data_unsupported')
             result['element_count'] = int.from_bytes(data, 'little')
