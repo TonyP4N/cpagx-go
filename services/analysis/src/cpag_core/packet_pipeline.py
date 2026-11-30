@@ -188,28 +188,58 @@ class PacketEvidence:
 NON_IP_ETHERTYPES = {0x0806, 0x8035, 0x88cc, 0x8809, 0x88f7, 0x9000}
 
 
+IPV6_EXTENSIONS = {0, 43, 44, 51, 60}
+
+
+def _ipv6_upper_layer(ipv6):
+    """Walk a bounded IPv6 extension chain: (protocol, offset, fragmented) or None if unclear."""
+    if len(ipv6) < 40 or ipv6[0] >> 4 != 6:
+        return None
+    protocol, offset, fragmented = ipv6[6], 40, False
+    for _ in range(8):
+        if protocol not in IPV6_EXTENSIONS:
+            return protocol, offset, fragmented
+        if len(ipv6) < offset + 8:
+            return None
+        if protocol == 44:
+            fragmented, size = True, 8
+        elif protocol == 51:
+            size = (ipv6[offset + 1] + 2) * 4
+        else:
+            size = (ipv6[offset + 1] + 1) * 8
+        protocol, offset = ipv6[offset], offset + size
+    return None
+
+
 def out_of_scope_reason(transport, raw=None):
     """Extended mode only: frames that provably cannot hold an ENIP TCP segment.
 
-    Valid IPv4 non-TCP (e.g. UDP 2222 cyclic I/O), non-IP Ethernet control
-    protocols and IPv6 whose next header is not TCP are counted, not rejected.
-    Anything malformed or ambiguous (fragments, truncation) stays a reject.
+    Valid IPv4 non-TCP (e.g. UDP 2222 cyclic I/O, including fragments, whose
+    protocol field is in every fragment), non-IP Ethernet control protocols and
+    IPv6 whose upper-layer header (after any extension headers) is not TCP are
+    counted, not rejected. Anything malformed or ambiguous (TCP fragments, ESP,
+    truncated or over-long extension chains) stays a reject.
     """
     reason = transport.get('reason')
     if reason == 'non_tcp_protocol_unsupported':
+        return 'ipv4_non_tcp'
+    if reason == 'ip_fragment_reassembly_unsupported' and transport.get('ip_protocol') not in (None, 6):
         return 'ipv4_non_tcp'
     if reason == 'non_ipv4_or_vlan':
         kind = transport.get('ethertype')
         if kind in NON_IP_ETHERTYPES:
             return 'non_ip_ethertype_%04x' % kind
         if kind == 0x86dd and raw is not None:
-            l2 = transport.get('l2_header_length', 14)
-            ipv6 = raw[l2:]
-            if len(ipv6) >= 40 and ipv6[0] >> 4 == 6 and ipv6[6] not in (0, 6, 43, 44, 50, 51, 60):
+            upper = _ipv6_upper_layer(raw[transport.get('l2_header_length', 14):])
+            if upper is None or upper[0] == 50:
+                return None
+            protocol, offset, fragmented = upper
+            ipv6 = raw[transport.get('l2_header_length', 14):]
+            if protocol != 6:
                 return 'ipv6_non_tcp'
-            # IPv6 TCP without extension headers: out of scope unless either port is 44818.
-            if len(ipv6) >= 44 and ipv6[0] >> 4 == 6 and ipv6[6] == 6 and 44818 not in (
-                    int.from_bytes(ipv6[40:42], 'big'), int.from_bytes(ipv6[42:44], 'big')):
+            # Unfragmented IPv6 TCP: out of scope unless either port is 44818.
+            if not fragmented and len(ipv6) >= offset + 4 and 44818 not in (
+                    int.from_bytes(ipv6[offset:offset + 2], 'big'), int.from_bytes(ipv6[offset + 2:offset + 4], 'big')):
                 return 'ipv6_tcp_other_port'
     return None
 
@@ -520,10 +550,26 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
             association(i, 'unsupported', 'multiple_cip_connections_in_tcp_connection')
         elif not connected and obs['sender_context'] == '0000000000000000':
             association(i, 'unsupported', 'zero_sender_context')
+    # A router failure reply (0xd2) carries the outer service only: it joins the one
+    # unanswered routed request with the same session and sender context, if exactly one.
+    for key in [k for k, m in groups.items() if k[3] != 'connected' and k[4] == 0x52
+                and all(observations[i]['direction'] == 'response' for i in m)]:
+        targets = [k for k, m in groups.items() if k != key and k[:4] == key[:4] and k[3] != 'connected'
+                   and all(observations[i]['direction'] == 'request' and 'routing' in observations[i] for i in m)]
+        if len(targets) == 1:
+            groups[targets[0]].extend(groups.pop(key))
     claims, edges = [], []
-    for members in groups.values():
+    for key, members in groups.items():
         req = [i for i in members if observations[i]['direction']=='request']
         res = [i for i in members if observations[i]['direction']=='response']
+        if key[3] == 'connected':
+            # Ordinal pairing of a reused count holds only if no reply (or request) is
+            # missing; with unequal counts the n-th reply may answer another request.
+            counts = [occurrences[(key[0], key[1], side, key[4])] for side in ('request', 'response')]
+            if counts[0] != counts[1] and max(counts) > 1:
+                for i in members:
+                    association(i, 'ambiguous', 'reused_sequence_count_unbalanced')
+                continue
         if len(req) > 1 or len(res) > 1:
             reason = ('duplicate_requests_and_responses' if len(req)>1 and len(res)>1
                       else 'duplicate_requests' if len(req)>1 else 'duplicate_responses')

@@ -159,6 +159,47 @@ class LogixPipelineTests(unittest.TestCase):
         values = [o['value'] for o in result['observations'] if o['direction'] == 'response']
         self.assertEqual(values, [0.0, 1.0])
 
+    def test_reused_sequence_count_with_missing_reply_is_ambiguous(self):
+        talk = fx.Conversation('192.168.1.30', '192.168.1.10', 61100, mirror=False)
+        talk.syn(0)
+        talk.request(1, fx.send_unit(fx.read_tag('HMI_LIT301'), 9, 5))  # reply not captured
+        talk.request(2, fx.send_unit(fx.read_tag('HMI_LIT301'), 9, 5))
+        talk.reply(2.01, fx.send_unit(fx.cip_reply(0x4c, data=struct.pack('<Hf', 0xca, 1.0)), 8, 5))
+        result = self.analyze(talk.frames)
+        self.assertEqual(result['graph']['edges'], [])
+        self.assertEqual({o['association_reason'] for o in result['observations']}, {'reused_sequence_count_unbalanced'})
+
+    def test_router_failure_reply_answers_routed_request(self):
+        talk = fx.Conversation('192.168.1.201', '192.168.1.10', 50400, mirror=False)
+        talk.syn(0)
+        talk.request(1, fx.send_rr(fx.unconnected_send(fx.write_tag('HMI_MV101.Cmd', 0xc1, b'\x01'))))
+        talk.reply(1.01, fx.send_rr(fx.cip_reply(0x52, status=0x01, data=b'')))
+        result = self.analyze(talk.frames)
+        self.assertEqual(len(result['graph']['edges']), 1)
+        reply = result['observations'][1]
+        self.assertEqual((reply['operation'], reply['general_status']), ('write_tag', 1))
+        self.assertEqual(result['events'][1]['response_status'], '1')
+
+    def test_provably_non_tcp_fragments_and_extension_chains_are_out_of_scope(self):
+        fragment = bytearray(fx.udp_frame('192.168.1.20', '192.168.1.10', 2222, 2222, b'x' * 16))
+        fragment[20:22] = b'\x20\x00'  # more fragments
+        def ipv6(chain, upper, l4):
+            extensions, previous = b'', upper
+            for kind in reversed(chain):
+                extensions = bytes([previous, 0]) + b'\0' * 6 + extensions
+                previous = kind
+            header = struct.pack('!IHBB', 6 << 28, len(extensions) + len(l4), previous, 64) + b'\xfe\x80' + b'\0' * 30
+            return fx.ethernet(header + extensions + l4, ethertype=b'\x86\xdd')
+        tcp = struct.pack('!HHIIBBHHH', 50000, 44818, 1, 1, 0x50, 0x18, 4096, 0, 0) + b'x'
+        extra = [(0.4, bytes(fragment)), (0.41, ipv6([0, 60], 17, b'\0' * 8)), (0.42, ipv6([0], 6, tcp[:2] + b'\x01\xbd' + tcp[4:]))]
+        result = self.analyze(fx.attack_like_capture() + extra)
+        self.assertEqual(result['ignored']['out_of_scope_frames']['ipv4_non_tcp'], 21)
+        self.assertEqual(result['ignored']['out_of_scope_frames']['ipv6_non_tcp'], 1)
+        self.assertEqual(result['ignored']['out_of_scope_frames']['ipv6_tcp_other_port'], 1)
+        self.assertTrue(all(o['association_status'] == 'matched' for o in result['observations']))
+        result = self.analyze(fx.attack_like_capture() + [(0.4, ipv6([0], 6, tcp))])
+        self.assertTrue(all(o['association_reason'] == 'unknown_transport_in_capture' for o in result['observations']))
+
 
 class TagMappingTests(unittest.TestCase):
     def run_case(self, config, records=None, rows=((0, 0), (1, 0), (2, 0), (3, 2.5), (4, 2.5), (5, 2.5), (6, 2.5))):
@@ -249,6 +290,43 @@ class CaptureFilterTests(unittest.TestCase):
             result = analyze_capture(str(d / 'kept.pcap'), synthetic=True, extended=True)
             self.assertEqual([o.get('tag') for o in result['observations'] if o['direction'] == 'request'], ['HMI_FIT101.Sim_PV'])
 
+
+    def test_filter_refuses_aliased_paths_and_publishes_atomically(self):
+        with tempfile.TemporaryDirectory() as directory:
+            d = Path(directory)
+            source = d / 'big.pcap'
+            source.write_bytes(fx.pcap(fx.attack_like_capture()))
+            original = source.read_bytes()
+            (d / 'link.pcap').symlink_to(source)
+            for output, manifest in ((source, d / 'm.json'), (d / 'link.pcap', d / 'm.json'),
+                                     (d / 'out.pcap', source), (d / 'out.pcap', d / 'out.pcap')):
+                with self.assertRaisesRegex(ValueError, 'source_output_manifest_must_differ'):
+                    filter_capture(source, output, manifest=manifest, tags=['HMI_FIT101.Sim_PV'])
+            self.assertEqual(source.read_bytes(), original)
+            written = filter_capture(source, d / 'out.pcap', manifest=d / 'm.json', tags=['HMI_FIT101.Sim_PV'])
+            self.assertEqual(json.loads((d / 'm.json').read_text()), json.loads(json.dumps(written)))
+            self.assertEqual(sorted(p.name for p in d.iterdir()), ['big.pcap', 'link.pcap', 'm.json', 'out.pcap', 'out.pcap.lock'])
+
+    def test_filter_rejects_oversized_frames_and_changed_sources(self):
+        from cpag_core import capture_filter
+        with tempfile.TemporaryDirectory() as directory:
+            d = Path(directory)
+            source = d / 'big.pcap'
+            source.write_bytes(fx.pcap(fx.attack_like_capture()))
+            with self.assertRaisesRegex(ValueError, 'frame_exceeds_max_frame_bytes'):
+                filter_capture(source, d / 'out.pcap', tags=['HMI_FIT101.Sim_PV'], max_frame_bytes=60)
+            real, passes = capture_filter._records, []
+            def changing(path, limit):
+                passes.append(path)
+                for number, when, header, frame in real(path, limit):
+                    yield number, when, header, (frame + b'!' if len(passes) == 2 and number == 1 else frame)
+            capture_filter._records = changing
+            try:
+                with self.assertRaisesRegex(ValueError, 'source_changed_during_filter'):
+                    filter_capture(source, d / 'out.pcap', manifest=d / 'm.json', tags=['HMI_FIT101.Sim_PV'])
+            finally:
+                capture_filter._records = real
+            self.assertEqual(sorted(p.name for p in d.iterdir()), ['big.pcap', 'out.pcap.lock'])
 
 if __name__ == '__main__':
     unittest.main()
