@@ -45,6 +45,7 @@ type operationalError struct {
 	State    string `json:"state"`
 	Attempt  int    `json:"attempt"`
 	Category string `json:"category"`
+	Dataset  string `json:"dataset_id,omitempty"`
 }
 
 func boundedOperationInt(r *http.Request, name string, def, min, max int) (int, error) {
@@ -206,13 +207,13 @@ func (s *Server) readOperations(ctx context.Context, limit, offset, stale int, c
 			total += count
 		}
 	}
-	rows, err = s.DB.QueryContext(ctx, `SELECT id,state,attempt,`+operationErrorCategory+` FROM m4_jobs WHERE `+operationErrorWhere+` AND ($1='all' OR (`+operationErrorCategory+`)=$1) ORDER BY available_at DESC,id LIMIT $2 OFFSET $3`, category, limit, offset)
+	rows, err = s.DB.QueryContext(ctx, `SELECT id,state,attempt,`+operationErrorCategory+`,coalesce((SELECT b.dataset_id FROM v3_run_bindings b WHERE b.job_id=m4_jobs.id),'') FROM m4_jobs WHERE `+operationErrorWhere+` AND ($1='all' OR (`+operationErrorCategory+`)=$1) ORDER BY available_at DESC,id LIMIT $2 OFFSET $3`, category, limit, offset)
 	if err != nil {
 		return
 	}
 	for rows.Next() {
 		var row operationalError
-		if err = rows.Scan(&row.Job, &row.State, &row.Attempt, &row.Category); err != nil {
+		if err = rows.Scan(&row.Job, &row.State, &row.Attempt, &row.Category, &row.Dataset); err != nil {
 			break
 		}
 		events = append(events, row)

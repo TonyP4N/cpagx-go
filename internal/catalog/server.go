@@ -22,7 +22,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 )
 
 type Config struct {
@@ -503,98 +502,6 @@ func (s *Server) serveSession(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail(w, 405, "method_not_allowed", "method not allowed")
 	}
-}
-func (s *Server) serveUsers(w http.ResponseWriter, r *http.Request, p *principal, parts []string) {
-	if len(parts) != 1 || p.Role != "admin" {
-		fail(w, 403, "forbidden", "access denied")
-		return
-	}
-	switch r.Method {
-	case "GET":
-		rows, e := s.DB.QueryContext(r.Context(), "SELECT id,username,role,disabled_at FROM v3_users ORDER BY username LIMIT 500")
-		if e != nil {
-			fail(w, 503, "database_error", "users unavailable")
-			return
-		}
-		defer rows.Close()
-		out := []any{}
-		for rows.Next() {
-			var id, n, role string
-			var disabled *time.Time
-			if rows.Scan(&id, &n, &role, &disabled) == nil {
-				out = append(out, map[string]any{"id": id, "username": n, "role": role, "disabled_at": disabled})
-			}
-		}
-		respond(w, 200, map[string]any{"users": out})
-	case "POST":
-		var q struct {
-			Username string `json:"username"`
-			Password string `json:"password"`
-			Role     string `json:"role"`
-		}
-		if body(w, r, &q, 4096) != nil || len(q.Username) < 2 || len(q.Username) > 100 || len(q.Password) < 12 || !(q.Role == "admin" || q.Role == "analyst" || q.Role == "viewer") {
-			fail(w, 422, "invalid_user", "invalid user properties")
-			return
-		}
-		h, e := bcrypt.GenerateFromPassword([]byte(q.Password), bcrypt.DefaultCost)
-		if e != nil {
-			fail(w, 500, "hash_error", "could not create user")
-			return
-		}
-		id := newID()
-		tx, e := s.DB.BeginTx(r.Context(), nil)
-		if e != nil {
-			fail(w, 503, "database_error", "user unavailable")
-			return
-		}
-		defer tx.Rollback()
-		_, e = tx.ExecContext(r.Context(), "INSERT INTO v3_users(id,username,role,password_hash) VALUES($1,$2,$3,$4)", id, q.Username, q.Role, string(h))
-		if e == nil {
-			e = auditTx(r.Context(), tx, p, "", "", "user_create", "ok")
-		}
-		if e != nil || tx.Commit() != nil {
-			fail(w, 409, "user_conflict", "username exists")
-			return
-		}
-		respond(w, 201, map[string]any{"user": principal{id, q.Username, q.Role}})
-	default:
-		fail(w, 405, "method_not_allowed", "method not allowed")
-	}
-}
-func (s *Server) serveAudit(w http.ResponseWriter, r *http.Request, p *principal) {
-	if p.Role != "admin" {
-		fail(w, 403, "forbidden", "access denied")
-		return
-	}
-	if r.Method != "GET" {
-		fail(w, 405, "method_not_allowed", "method not allowed")
-		return
-	}
-	rows, e := s.DB.QueryContext(r.Context(), "SELECT id,occurred_at,user_id,dataset_id,job_id,action,outcome,details FROM v3_audit_events ORDER BY id DESC LIMIT 200")
-	if e != nil {
-		fail(w, 503, "database_error", "audit unavailable")
-		return
-	}
-	defer rows.Close()
-	out := []any{}
-	for rows.Next() {
-		var id int64
-		var at time.Time
-		var uid, ds, job *string
-		var action, outcome string
-		var detail json.RawMessage
-		if err := rows.Scan(&id, &at, &uid, &ds, &job, &action, &outcome, &detail); err != nil {
-			fail(w, 503, "database_error", "audit row unavailable")
-			return
-		} else {
-			out = append(out, map[string]any{"id": id, "occurred_at": at, "user_id": uid, "dataset_id": ds, "job_id": job, "action": action, "outcome": outcome, "details": detail})
-		}
-	}
-	if rows.Err() != nil {
-		fail(w, 503, "database_error", "audit incomplete")
-		return
-	}
-	respond(w, 200, map[string]any{"events": out})
 }
 func safeName(v string) bool {
 	return v != "" && len(v) <= 200 && filepath.Base(v) == v && !strings.ContainsAny(v, "\\\x00/")

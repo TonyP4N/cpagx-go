@@ -30,6 +30,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser/node_modules/playwright
         run: node scripts/validation/ui_release_controls.cjs
+      - name: Admin console tabs, guards and audit paging (mocked API)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser/node_modules/playwright
+        run: node scripts/validation/admin_console_controls.cjs
       - name: Normal Go entry, isolated Worker, role boundaries and catalog restore
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser/node_modules/playwright
