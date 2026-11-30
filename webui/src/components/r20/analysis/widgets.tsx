@@ -10,6 +10,10 @@ export function timeText(row: Row) {
   return time ? time.map(value => utcTime.format(new Date(value * 1000)) + ' UTC').join(' — ') : '时间依据不足';
 }
 
+export function instantText(seconds: number | null | undefined) {
+  return typeof seconds === 'number' && Number.isFinite(seconds) ? utcTime.format(new Date(seconds * 1000)) + ' UTC' : '时间依据不足';
+}
+
 export function Pager({ page, count, change }: { page: number; count: number; change: (page: number) => void }) {
   return <nav aria-label="记录分页" className="flex items-center gap-2 text-xs tabular-nums"><button type="button" className={control} disabled={page <= 0} onClick={() => change(page - 1)}>上一页</button><span>{count ? page * LIMITS.page + 1 : 0}–{Math.min((page + 1) * LIMITS.page, count)} / {count}</span><button type="button" className={control} disabled={(page + 1) * LIMITS.page >= count} onClick={() => change(page + 1)}>下一页</button></nav>;
 }

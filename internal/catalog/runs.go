@@ -7,6 +7,7 @@ import (
 	"github.com/TonyP4N/cpagx-go/internal/jobapi"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -98,6 +99,9 @@ func (s *Server) serveRuns(w http.ResponseWriter, r *http.Request, p *principal,
 			return
 		case "artifacts":
 			s.listArtifacts(w, r, p, dataset, id)
+			return
+		case "signals":
+			s.reviewSignals(w, r, p, dataset, id)
 			return
 		}
 	}
@@ -465,6 +469,24 @@ func (s *Server) verifiedProjection(w http.ResponseWriter, r *http.Request, p *p
 		return
 	}
 	respond(w, 200, value)
+}
+
+// reviewSignals serves the analyst review leads of a compact (shared-observation)
+// result: a bounded selection of already verified records, never new facts.
+// Older JSON results already return every record, so the web UI derives the
+// same leads locally for those runs.
+func (s *Server) reviewSignals(w http.ResponseWriter, r *http.Request, p *principal, dataset, id string) {
+	compact, err := s.Internal.(*jobapi.Server).IsCompactRun(r, id)
+	if err != nil || !compact {
+		fail(w, 404, "signals_unavailable", "review leads are served for shared-observation results only")
+		return
+	}
+	q := url.Values{"action": {"signals"}}
+	if value := r.URL.Query().Get("snapshot"); value != "" {
+		q.Set("snapshot", value)
+	}
+	r.URL.RawQuery = q.Encode()
+	s.compactProjection(w, r, p, dataset, id)
 }
 func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request, p *principal, dataset, id string) {
 	items, _, e := s.Internal.(*jobapi.Server).VerifiedDualArtifacts(r, id)
