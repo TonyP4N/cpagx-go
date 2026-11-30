@@ -36,6 +36,7 @@ ATOMIC = {0xc1: ('BOOL', '<B', 1), 0xc2: ('SINT', '<b', 1), 0xc3: ('INT', '<h', 
           0xc9: ('ULINT', '<Q', 8), 0xca: ('REAL', '<f', 4), 0xcb: ('LREAL', '<d', 8),
           0xd1: ('BYTE', '<B', 1), 0xd2: ('WORD', '<H', 2), 0xd3: ('DWORD', '<I', 4)}
 MAX_TAG_PATH = 255
+SYMBOL_CLASS = 0x6b
 
 
 def _need(condition, reason):
@@ -150,13 +151,21 @@ def decode_cip_request(cip, base):
     if service in CONTROL_SERVICES:
         return {'control': CONTROL_SERVICES[service]}
     decoded_path = parse_path(path)
-    if service in TAG_SERVICES:
+    logical = decoded_path.get('logical', {})
+    if service in TAG_SERVICES and 'tag' not in decoded_path and logical.get('class') != SYMBOL_CLASS:
+        # 0x4c/0x4d are object-specific codes: on another class (e.g. SCADA polls on
+        # class 0xb2 with no request data) they are not Read/Write_Tag. Report opaque.
+        _need({'class', 'instance'} <= set(logical), 'tag_service_path_incomplete')
+        # Only object-level (class + instance) addressing; anything finer stays unsupported.
+        _need(set(logical) == {'class', 'instance'}, 'cip_service_unsupported')
+        result.update(operation='object_specific_service', logical_path=logical)
+    elif service in TAG_SERVICES:
         if 'tag' in decoded_path:
             result.update(operation=TAG_SERVICES[service], tag=decoded_path['tag'])
         else:
-            # Logix also addresses tags by symbol instance (class 0x6b/0xb2 ...); no name is on the wire.
-            _need({'class', 'instance'} <= set(decoded_path['logical']), 'tag_service_path_incomplete')
-            result.update(operation=TAG_SERVICES[service], logical_path=decoded_path['logical'])
+            # Symbol object instance addressing: the tag name is not on the wire.
+            _need('instance' in logical, 'tag_service_path_incomplete')
+            result.update(operation=TAG_SERVICES[service], logical_path=logical)
         if service == 0x4c:
             _need(len(data) == 2, 'read_tag_request_data_unsupported')
             result['element_count'] = int.from_bytes(data, 'little')
