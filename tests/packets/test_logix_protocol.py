@@ -98,6 +98,16 @@ class LogixPipelineTests(unittest.TestCase):
         self.assertTrue(all(o['association_status'] == 'matched' for o in result['observations']))
         self.assertEqual(len(result['graph']['edges']), 8)
 
+    def test_object_specific_reply_takes_request_operation(self):
+        talk = fx.Conversation('192.168.1.200', '192.168.1.10', 61500, mirror=False)
+        talk.syn(0)
+        talk.request(1, fx.send_unit(fx.cip_request(0x4c, b'\x20\xb2\x25\x00\x21\x00'), 3, 9))
+        talk.reply(1.01, fx.send_unit(fx.cip_reply(0x4c, data=struct.pack('<Hf', 0xca, 7.0)), 4, 9))
+        result = self.analyze(talk.frames)
+        self.assertEqual([o['operation'] for o in result['observations']], ['object_specific_service'] * 2)
+        self.assertNotIn('value', result['observations'][1])
+        self.assertIn('operation_from_matched_request', result['events'][1]['quality']['reasons'])
+
     def test_ipv6_tcp_on_other_ports_is_out_of_scope(self):
         def ipv6_tcp(dport):
             tcp = struct.pack('!HHIIBBHHH', 50000, dport, 1, 1, 0x50, 0x18, 4096, 0, 0) + b'x'
