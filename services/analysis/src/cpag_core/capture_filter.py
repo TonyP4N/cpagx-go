@@ -147,8 +147,12 @@ def _locked(output):
 
 
 def _temporary(target):
+    """A temporary file beside ``target`` with the mode a plain create would give it."""
     target = Path(target)
     handle = tempfile.NamedTemporaryFile(dir=target.parent, prefix='.' + target.name + '.', suffix='.partial', delete=False)
+    mask = os.umask(0)
+    os.umask(mask)
+    os.chmod(handle.name, 0o666 & ~mask)
     return handle, Path(handle.name)
 
 

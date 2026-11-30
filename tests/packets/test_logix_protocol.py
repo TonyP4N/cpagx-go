@@ -111,7 +111,7 @@ class LogixPipelineTests(unittest.TestCase):
         self.assertTrue(all(o['association_status'] == 'matched' for o in result['observations']))
         self.assertEqual(len(result['graph']['edges']), 8)
 
-    def test_multiplexed_cip_connections_are_not_paired(self):
+    def test_shared_count_without_learned_link_is_ambiguous(self):
         talk = fx.Conversation('192.168.1.30', '192.168.1.10', 61600, mirror=False)
         talk.syn(0)
         talk.request(1.00, fx.send_unit(fx.write_tag('HMI_A', 0xc3, b'\x01\x00'), 0x11, 1))
@@ -120,7 +120,28 @@ class LogixPipelineTests(unittest.TestCase):
         talk.reply(1.03, fx.send_unit(fx.cip_reply(0x4d, status=5), 0x21, 1))
         result = self.analyze(talk.frames)
         self.assertEqual(result['graph']['edges'], [])
-        self.assertEqual({o['association_reason'] for o in result['observations']}, {'multiple_cip_connections_in_tcp_connection'})
+        self.assertEqual({o['association_reason'] for o in result['observations']}, {'sequence_count_shared_by_cip_connections'})
+
+    def test_several_cip_connections_on_one_tcp_connection_pair_per_connection(self):
+        talk = fx.Conversation('192.168.1.100', '192.168.1.10', 61700, mirror=False)
+        talk.syn(0)
+        # Two CIP connections (O->T 0x11/0x12 answered on T->O 0x21/0x22) with their own counters.
+        talk.request(1.00, fx.send_unit(fx.write_tag('HMI_A', 0xc3, b'\x01\x00'), 0x11, 1))
+        talk.reply(1.01, fx.send_unit(fx.cip_reply(0x4d), 0x21, 1))
+        talk.request(1.02, fx.send_unit(fx.write_tag('HMI_B', 0xc3, b'\x02\x00'), 0x12, 40))
+        talk.reply(1.03, fx.send_unit(fx.cip_reply(0x4d, status=5), 0x22, 40))
+        # Both later reach count 7; the replies come back in the opposite order.
+        talk.request(1.10, fx.send_unit(fx.write_tag('HMI_A', 0xc3, b'\x03\x00'), 0x11, 7))
+        talk.request(1.11, fx.send_unit(fx.write_tag('HMI_B', 0xc3, b'\x04\x00'), 0x12, 7))
+        talk.reply(1.12, fx.send_unit(fx.cip_reply(0x4d, status=5), 0x22, 7))
+        talk.reply(1.13, fx.send_unit(fx.cip_reply(0x4d), 0x21, 7))
+        result = self.analyze(talk.frames)
+        self.assertEqual({o['association_status'] for o in result['observations']}, {'matched'})
+        by_id = {e['event_id']: o for e, o in zip(result['events'], result['observations'])}
+        pairs = sorted((by_id[e['source']]['tag'], by_id[e['source']]['connection']['sequence'],
+                        by_id[e['target']]['connection']['id'], by_id[e['target']]['general_status'])
+                       for e in result['graph']['edges'])
+        self.assertEqual(pairs, [('HMI_A', 1, 0x21, 0), ('HMI_A', 7, 0x21, 0), ('HMI_B', 7, 0x22, 5), ('HMI_B', 40, 0x22, 5)])
 
     def test_object_specific_reply_takes_request_operation(self):
         talk = fx.Conversation('192.168.1.200', '192.168.1.10', 61500, mirror=False)
