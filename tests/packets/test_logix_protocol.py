@@ -64,15 +64,18 @@ class LogixDecodeTests(unittest.TestCase):
         self.assertEqual(decode_logix_payload(fx.register_session())['control'], 'register_session')
         self.assertEqual(decode_logix_payload(fx.forward_open())['control'], 'forward_open')
 
-    def test_instance_addressed_read_tag(self):
-        # SCADA hosts read Logix tags by symbol instance (20 b2 25 00 21 00); no name on the wire.
-        decoded = decode_logix_payload(fx.send_unit(fx.cip_request(0x4c, b'\x20\xb2\x25\x00\x21\x00', b'\x01\x00'), 1, 1))
-        self.assertEqual((decoded['operation'], decoded['logical_path']), ('read_tag', {'class': 0xb2, 'instance': 0x21}))
+    def test_instance_addressed_tags_and_object_specific_services(self):
+        # Symbol-object instance addressing (class 0x6b): Read_Tag without a name on the wire.
+        decoded = decode_logix_payload(fx.send_unit(fx.cip_request(0x4c, b'\x20\x6b\x25\x00\x21\x00', b'\x01\x00'), 1, 1))
+        self.assertEqual((decoded['operation'], decoded['logical_path']), ('read_tag', {'class': 0x6b, 'instance': 0x21}))
         self.assertNotIn('tag', decoded)
+        # SCADA polls seen on SWaT: 0x4c to class 0xb2 with no data is not Read_Tag.
+        decoded = decode_logix_payload(fx.send_unit(fx.cip_request(0x4c, b'\x20\xb2\x25\x00\x21\x00'), 1, 1))
+        self.assertEqual((decoded['operation'], decoded['logical_path']), ('object_specific_service', {'class': 0xb2, 'instance': 0x21}))
 
     def test_fail_closed_variants(self):
         for cip, reason in ((fx.cip_request(0x4b, fx.symbolic('X')), 'cip_service_unsupported'),
-                            (fx.cip_request(0x4c, b'\x30\x01', b'\x01\x00'), 'tag_service_path_incomplete'),
+                            (fx.cip_request(0x4c, b'\x20\x6b', b'\x01\x00'), 'tag_service_path_incomplete'),
                             (fx.cip_request(0x4d, fx.symbolic('X'), b'\xca\x00\x01\x00\x00'), 'write_tag_length_mismatch'),
                             (fx.cip_request(0x4c, b'\x91\x05ab'), 'truncated_symbolic_segment')):
             with self.assertRaisesRegex(CaptureError, reason):
