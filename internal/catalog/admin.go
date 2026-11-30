@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -184,12 +185,12 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, p *principal
 		fail(w, 503, "database_error", "user update unavailable")
 		return
 	}
-	u, err := scanAdminUser(s.DB.QueryRowContext(r.Context(), adminUserSelect+" WHERE u.id=$1", id))
-	if err != nil {
-		fail(w, 503, "database_error", "user unavailable")
-		return
+	// The change is committed; a failed re-read must not report it as failed.
+	var user any
+	if u, err := scanAdminUser(s.DB.QueryRowContext(r.Context(), adminUserSelect+" WHERE u.id=$1", id)); err == nil {
+		user = u
 	}
-	respond(w, 200, map[string]any{"user": u, "revoked_sessions": revoked})
+	respond(w, 200, map[string]any{"user": user, "revoked_sessions": revoked})
 }
 
 func (s *Server) applyUserUpdate(ctx context.Context, p *principal, id string, q userUpdate, hash []byte, keep string) (int64, error) {
@@ -444,11 +445,36 @@ func (s *Server) serveAudit(w http.ResponseWriter, r *http.Request, p *principal
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	// Only the filters present enter the WHERE clause, so each one can use its
+	// (column, id) index from migration 021 instead of an always-true OR branch.
+	where, args := []string{}, []any{}
+	add := func(cond string, v any) {
+		args = append(args, v)
+		where = append(where, strings.Replace(cond, "?", "$"+strconv.Itoa(len(args)), 1))
+	}
+	if before > 0 {
+		add("e.id<?", before)
+	}
+	if action != "" {
+		add("e.action=?", action)
+	}
+	if user != "" {
+		add("e.user_id=?", user)
+	}
+	if dataset != "" {
+		add("e.dataset_id=?", dataset)
+	}
+	if problems != "" {
+		where = append(where, "e.outcome NOT IN ('ok','accepted','queued')")
+	}
+	clause := ""
+	if len(where) > 0 {
+		clause = " WHERE " + strings.Join(where, " AND ")
+	}
+	args = append(args, limit+1)
 	rows, e := s.DB.QueryContext(ctx, `SELECT e.id,e.occurred_at,e.user_id,u.username,e.dataset_id,d.name,e.job_id,e.action,e.outcome,e.details
- FROM v3_audit_events e LEFT JOIN v3_users u ON u.id=e.user_id LEFT JOIN v3_datasets d ON d.id=e.dataset_id
- WHERE ($1::bigint=0 OR e.id<$1) AND ($2::text='' OR e.action=$2) AND ($3::text='' OR e.user_id=$3) AND ($4::text='' OR e.dataset_id=$4)
- AND ($5::text='' OR e.outcome NOT IN ('ok','accepted','queued'))
- ORDER BY e.id DESC LIMIT $6`, before, action, user, dataset, problems, limit+1)
+ FROM v3_audit_events e LEFT JOIN v3_users u ON u.id=e.user_id LEFT JOIN v3_datasets d ON d.id=e.dataset_id`+clause+`
+ ORDER BY e.id DESC LIMIT $`+strconv.Itoa(len(args)), args...)
 	if e != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			fail(w, 504, "audit_query_timeout", "audit query took too long; narrow the filters")

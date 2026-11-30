@@ -297,12 +297,18 @@ func TestAdminConsoleLifecycle(t *testing.T) {
 	}
 	cursor := int64(body["next_before"].(float64))
 	status, body = admin.do("GET", "/api/v3/audit?limit=2&before="+jsonNumber(cursor), nil)
+	if status != 200 || len(body["events"].([]any)) != 2 {
+		t.Fatalf("audit page 2=%d %v", status, body)
+	}
 	for _, raw := range body["events"].([]any) {
 		if int64(raw.(map[string]any)["id"].(float64)) >= cursor {
 			t.Fatalf("page 2 not older: %v", body)
 		}
 	}
 	status, body = admin.do("GET", "/api/v3/audit?problems=1", nil)
+	if status != 200 {
+		t.Fatalf("audit problems=%d %v", status, body)
+	}
 	for _, raw := range body["events"].([]any) {
 		if raw.(map[string]any)["outcome"] == "ok" {
 			t.Fatalf("problems filter returned ok: %v", raw)
@@ -312,6 +318,9 @@ func TestAdminConsoleLifecycle(t *testing.T) {
 		t.Fatal("expected denied logins in problems filter")
 	}
 	status, body = admin.do("GET", "/api/v3/audit?user_id="+ids["ana"], nil)
+	if status != 200 || len(body["events"].([]any)) == 0 {
+		t.Fatalf("audit user filter=%d %v", status, body)
+	}
 	for _, raw := range body["events"].([]any) {
 		if raw.(map[string]any)["user_id"] != ids["ana"] {
 			t.Fatalf("user filter leaked: %v", raw)
