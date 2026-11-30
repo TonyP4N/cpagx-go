@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 const Analysis = dynamic(() => import('../components/r20/Analysis'), { loading: () => <p role="status">正在打开分析结果…</p> });
 const Replay = dynamic(() => import('../components/r20/Replay'), { loading: () => <p role="status">正在打开回放…</p> });
 const Evaluation = dynamic(() => import('../components/r20/Evaluation'), { loading: () => <p role="status">正在打开评估…</p> });
+const AdminConsole = dynamic(() => import('../components/r20/admin/AdminConsole'), { loading: () => <p role="status">正在打开系统管理…</p> });
 import ConfigDetails from '../components/r20/ConfigDetails';
 import { DatasetSummary } from '../components/r20/intake/DatasetSummary';
 import { SourceSlots } from '../components/r20/intake/SourceSlots';
@@ -174,9 +175,9 @@ export function Workspace({workbench = false}: {workbench?: boolean}) {
   }, [loadDatasets]);
 
   useEffect(() => {
-    if (!user || user.role !== 'admin') return;
+    if (!user || user.role !== 'admin' || workbench) return;
     request<{ users: User[] }>('/users').then(value => setUsers(value.users ?? [])).catch(cause => setError(message(cause)));
-  }, [user]);
+  }, [user, workbench]);
 
   useEffect(() => {
     if (!selectedRun || ['succeeded', 'failed', 'cancelled'].includes(selectedRun.state)) return;
@@ -202,6 +203,13 @@ export function Workspace({workbench = false}: {workbench?: boolean}) {
   function openRun(id: string) {
     navigate('tasks', selectedDataset.current, id);
     void loadRun(id);
+  }
+
+  /** Admin views link to runs in any dataset: open the dataset first, then the run. */
+  async function openRunFrom(datasetId: string, runId: string) {
+    navigate('tasks', datasetId, runId);
+    await loadDataset(datasetId);
+    if (selectedDataset.current === datasetId) await loadRun(runId);
   }
 
   useEffect(() => {
@@ -543,7 +551,9 @@ export function Workspace({workbench = false}: {workbench?: boolean}) {
         <button type="submit" disabled={Boolean(busy)} className="wb-primary">{busy ? <span className="wb-pulse" aria-hidden="true" /> : null}登录</button>
       </form>
         <p className="wb-login-foot">分析结论是带支持、反证与未知原因的假设，不构成攻击或因果判定。</p>
-      </section> : <>
+      </section> : view === 'access' ? (user.role === 'admin'
+        ? <AdminConsole me={user} datasets={datasets} currentDatasetId={dataset?.id} onOpenRun={(ds, run) => void openRunFrom(ds, run)} />
+        : <p role="alert">仅管理员可进入系统管理。请联系管理员。</p>) : <>
         
                         {workbench && showData && <header className="wb-page-toolbar"><h2>数据与配置</h2><button type="button" onClick={() => document.dispatchEvent(new Event('wb-open-datasets'))}>{dataset?.name || '选择数据集'} ▾</button></header>}
                         {workbench && showData && dataset && <DataStepper done={stepDone} hints={stepHints} />}
@@ -586,9 +596,7 @@ export function Workspace({workbench = false}: {workbench?: boolean}) {
                   : view === 'evaluation' ? <Evaluation canImport={canEdit} key={selectedRun.id} datasetId={dataset.id} runId={selectedRun.id} onError={quietViewError} />
                   : <Analysis key={selectedRun.id} datasetId={dataset.id} runId={selectedRun.id} onError={quietViewError} />}
               </section>}
-              {workbench && view === 'access' && user.role !== 'admin' && <p role="alert">仅管理员可管理用户与授权。请联系数据集管理员。</p>}{showAccess && user.role === 'admin' && <section className="rounded-xl border p-5 space-y-3" aria-label="数据集授权"><h2 className="text-lg font-semibold">数据集授权</h2><form onSubmit={grantAcl} className="flex flex-wrap gap-2 text-sm"><select aria-label="授权用户" required value={aclUserId} onChange={e => setAclUserId(e.target.value)} className="rounded border p-2"><option value="">选择用户</option>{users.filter(item => item.role !== 'admin').map(item => <option key={item.id} value={item.id}>{item.username}</option>)}</select><select aria-label="授权级别" value={aclAccess} onChange={e => setAclAccess(e.target.value as 'viewer' | 'analyst')} className="rounded border p-2"><option value="viewer">只读</option><option value="analyst">分析</option></select><button type="submit" disabled={Boolean(busy) || !aclUserId}>保存授权</button></form></section>}
             </>}
-        {showAccess && user.role === 'admin' && <section className="rounded-xl border p-5 space-y-3" aria-label="用户管理"><h2 className="text-lg font-semibold">用户管理</h2><form onSubmit={createUser} className="flex flex-wrap gap-3 text-sm"><label>新用户名<input aria-label="新用户名" name="new-username" autoComplete="off" spellCheck={false} required value={newUsername} onChange={e => setNewUsername(e.target.value)} className="ml-2 rounded border p-2" /></label><label>初始密码<input aria-label="初始密码" name="initial-password" autoComplete="new-password" required type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="ml-2 rounded border p-2" /></label><label>角色<select aria-label="新用户角色" value={newRole} onChange={e => setNewRole(e.target.value as User['role'])} className="ml-2 rounded border p-2"><option value="viewer">只读者</option><option value="analyst">分析员</option><option value="admin">管理员</option></select></label><button type="submit" disabled={Boolean(busy)}>创建用户</button></form><p className="text-xs">数据集访问仍需单独授权。</p></section>}
       </>}
     </WorkbenchShell>
   </div>;
