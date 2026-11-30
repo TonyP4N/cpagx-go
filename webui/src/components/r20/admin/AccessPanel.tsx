@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EmptyState, PanelError, SkeletonBlock } from '../PanelState';
 import { StatusChip } from '../StatusChip';
 import { AdminUser, DatasetRef, accessLabels, adminRequest, errorText, roleLabels, send } from './adminApi';
@@ -23,13 +23,17 @@ export function AccessPanel({ datasets, users, datasetId, onDataset, onChanged }
   const [confirmUser, setConfirmUser] = useState('');
   const dataset = datasets.find(item => item.id === datasetId);
 
+  // Only the latest request for the dataset on screen may update the list, so a
+  // slow response for a previously selected dataset never relabels its grants.
+  const latest = useRef(0);
   const load = useCallback(async () => {
-    if (!datasetId) return;
+    const mine = ++latest.current;
     setGrants(null); setError('');
+    if (!datasetId) return;
     try {
-      const value = await adminRequest<{ grants: Grant[] }>(`/datasets/${encodeURIComponent(datasetId)}/acl`);
-      setGrants(value.grants ?? []);
-    } catch (cause) { setError(errorText(cause)); }
+      const value = await adminRequest<{ dataset_id: string; grants: Grant[] }>(`/datasets/${encodeURIComponent(datasetId)}/acl`);
+      if (latest.current === mine && value.dataset_id === datasetId) setGrants(value.grants ?? []);
+    } catch (cause) { if (latest.current === mine) setError(errorText(cause)); }
   }, [datasetId]);
   useEffect(() => { setConfirmUser(''); setActionError(''); setNotice(''); void load(); }, [load]);
 
