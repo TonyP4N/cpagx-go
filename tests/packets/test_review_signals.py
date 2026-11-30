@@ -92,7 +92,17 @@ class ReviewSignalTests(unittest.TestCase):
             key = b'k' * 32
             approval = core.issue_approval(d / 'compact', key)
             with core.open_reader(d / 'compact', approval=approval, authority_key=key) as reader:
+                read, original = [], reader.get
+
+                def spy(name, *, path=(), **kwargs):
+                    read.append(list(path))
+                    return original(name, path=path, **kwargs)
+                reader.get = spy
                 self.assertEqual(summarize(ReaderSource(reader), synthetic=True), expected)
+                # Only fields are read: no whole operation/change (with its covered-sample evidence) is materialized.
+                self.assertTrue(read)
+                self.assertFalse([path for path in read if len(path) <= 2 and path[:1] in (['operations'], ['changes'])])
+                self.assertFalse([path for path in read if 'evidence_refs' in path or 'observation_evidence' in path])
 
             @contextmanager
             def verified(*args, **kwargs):
