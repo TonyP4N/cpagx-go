@@ -13,6 +13,7 @@ import time
 from .contracts import validate
 from .parsers.packet_envelope import CaptureError, Limits, inspect_capture
 from .parsers.packet_protocol import decode_payload
+from .parsers.logix_protocol import decode_logix_payload
 from .pipeline import fingerprint
 
 
@@ -40,9 +41,10 @@ def checksum_evidence(raw):
             total = (total & 65535) + (total >> 16)
         return (~total) & 65535
     t = {'basis':'captured_bytes_only_offload_unknown'}
-    if len(raw) < 34 or raw[12:14] != b'\x08\x00':
+    l2 = 18 if raw[12:14] == b'\x81\x00' and raw[16:18] == b'\x08\x00' else 14
+    if len(raw) < l2 + 20 or raw[l2-2:l2] != b'\x08\x00':
         return {**t, 'status':'unsupported'}
-    ip = raw[14:]
+    ip = raw[l2:]
     ihl, length = (ip[0] & 15)*4, int.from_bytes(ip[2:4],'big')
     if ihl < 20 or length < ihl or len(ip) < length:
         return {**t, 'status':'truncated_or_invalid'}
@@ -182,6 +184,32 @@ class PacketEvidence:
         return result
 
 
+# Ethernet payloads that can never carry TCP/44818 (EtherNet/IP explicit messaging).
+NON_IP_ETHERTYPES = {0x0806, 0x8035, 0x88cc, 0x8809, 0x88f7, 0x9000}
+
+
+def out_of_scope_reason(transport, raw=None):
+    """Extended mode only: frames that provably cannot hold an ENIP TCP segment.
+
+    Valid IPv4 non-TCP (e.g. UDP 2222 cyclic I/O), non-IP Ethernet control
+    protocols and IPv6 whose next header is not TCP are counted, not rejected.
+    Anything malformed or ambiguous (fragments, truncation) stays a reject.
+    """
+    reason = transport.get('reason')
+    if reason == 'non_tcp_protocol_unsupported':
+        return 'ipv4_non_tcp'
+    if reason == 'non_ipv4_or_vlan':
+        kind = transport.get('ethertype')
+        if kind in NON_IP_ETHERTYPES:
+            return 'non_ip_ethertype_%04x' % kind
+        if kind == 0x86dd and raw is not None:
+            l2 = transport.get('l2_header_length', 14)
+            ipv6 = raw[l2:]
+            if len(ipv6) >= 40 and ipv6[0] >> 4 == 6 and ipv6[6] not in (0, 6, 43, 44, 50, 51, 60):
+                return 'ipv6_non_tcp'
+    return None
+
+
 def standard_ref(frame):
     if 'source_ref' in frame:
         return dict(frame['source_ref'])
@@ -219,6 +247,8 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
     rejected, observations = [], []
     incomplete = []
     pdu_count = 0
+    ignored = defaultdict(int)
+    control_pdus = defaultdict(int)
     def check_time():
         if time.monotonic() - started > bounds.max_processing_seconds:
             raise CaptureError('processing_deadline')
@@ -230,6 +260,9 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
         check_time()
         t, ref = f['transport'], standard_ref(f)
         if 'source_port' not in t:
+            scope = out_of_scope_reason(t, index.raw_frame(f) if t.get('ethertype') == 0x86dd else None) if extended else None
+            if scope:
+                ignored[scope] += 1; continue
             reject(t['reason'], [ref]); continue
         if 44818 not in (t['source_port'], t['destination_port']):
             continue
@@ -288,9 +321,10 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
         if f['captured_length'] != f['original_length']:
             s['errors'].add('capture_truncated'); continue
         raw = index.raw_frame(f)
-        tcp_start = 14 + (raw[14] & 15) * 4
+        l2 = t.get('l2_header_length', 14)
+        tcp_start = l2 + (raw[l2] & 15) * 4
         payload_start = tcp_start + (raw[tcp_start+12] >> 4) * 4
-        payload = raw[payload_start:14 + int.from_bytes(raw[16:18], 'big')]
+        payload = raw[payload_start:l2 + int.from_bytes(raw[l2+2:l2+4], 'big')]
         seq = t['sequence_number']
         if seq + len(payload) > 2**32:
             s['errors'].add('sequence_wrap_unsupported')
@@ -335,7 +369,22 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
                 if len(pdu) != size:
                     raise CaptureError('segmentation_or_coalescing_unsupported')
                 try:
-                    decoded = decode_payload(pdu)
+                    try:
+                        decoded = decode_payload(pdu)
+                    except CaptureError as strict:
+                        if not extended:
+                            raise
+                        try:
+                            decoded = decode_logix_payload(pdu)
+                        except CaptureError as logix:
+                            # Keep the strict subset's reason unless it only refused a
+                            # framing the real-capable decoder owns (0x70, connected CPF).
+                            raise (logix if str(strict) in ('encapsulation_command_unsupported',
+                                                            'cpf_layout_unsupported') else strict)
+                    if 'control' in decoded:
+                        control_pdus[decoded['control']] += 1
+                        cursor += size
+                        continue
                     expected = endpoints[1][1] if decoded['direction'] == 'request' else endpoints[0][1]
                     if expected != 44818 or endpoints[0][1] == endpoints[1][1]:
                         raise CaptureError('direction_port_mismatch')
@@ -361,13 +410,17 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
                 named_ranges = {'encapsulation.command': (0,2), 'encapsulation.length': (2,2),
                                 'encapsulation.session': (4,4), 'encapsulation.status': (8,4),
                                 'encapsulation.context': (12,8), 'cip.service': (40,1)}
-                if decoded['direction'] == 'request':
+                if 'ranges' in decoded:
+                    decoded = dict(decoded)
+                    named_ranges.pop('cip.service')
+                    named_ranges.update(decoded.pop('ranges'))
+                elif decoded['direction'] == 'request':
                     named_ranges['cip.path'] = (42,6)
                     data_start = 48
                 else:
                     named_ranges['cip.general_status'] = (42,1)
                     data_start = 44 + 2 * len(decoded['additional_status'])
-                if data_start < size:
+                if 'encapsulation_command' not in decoded and data_start < size:
                     named_ranges['cip.data'] = (data_start, size-data_start)
                 named_fields = {}
                 for name, (start, length) in named_ranges.items():
@@ -407,7 +460,12 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
         if any(_ref_key(r) in bad_frames for r in s['all_refs']):
             blocked.add((flow, epoch))
     groups = defaultdict(list)
-    unknown_transport = any('source_port' not in f['transport'] for f in frames)
+    # Out-of-scope frames (counted in `ignored`) cannot hide an ENIP segment.
+    unknown_transport = any('source_port' not in item_ref_transport for item_ref_transport in
+                            (f['transport'] for f in frames)
+                            if not (extended and out_of_scope_reason(item_ref_transport,
+                                    index.raw_frame(f) if item_ref_transport.get('ethertype') == 0x86dd else None)))
+    occurrences = defaultdict(int)
     events = []
     def association(i, status, reason):
         observations[i]['association_status'] = status
@@ -415,9 +473,19 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
         events[i]['quality']['reasons'].append('association_'+status+':'+reason)
     for i, obs in enumerate(observations):
         endpoints = obs['endpoints']
-        key = (endpoints if obs['direction']=='request' else endpoints[::-1], obs['epoch'],
-               obs['session_handle'], obs['sender_context'], obs['service'])
-        if not unknown_transport and (tuple(sorted(endpoints)), obs['epoch']) not in blocked and obs['sender_context'] != '0000000000000000':
+        client_server = endpoints if obs['direction']=='request' else endpoints[::-1]
+        connected = 'connection' in obs
+        if connected:
+            # Class 3 connected messaging: a reply echoes the request's sequence count on
+            # the same TCP connection. Counts wrap at 16 bits, so the n-th request with a
+            # count pairs with the n-th reply carrying it (per direction, stream order).
+            slot = (client_server, obs['epoch'], obs['direction'], obs['connection']['sequence'])
+            occurrence = occurrences[slot]; occurrences[slot] += 1
+            key = (client_server, obs['epoch'], obs['session_handle'], 'connected',
+                   obs['connection']['sequence'], occurrence, obs['service'])
+        else:
+            key = (client_server, obs['epoch'], obs['session_handle'], obs['sender_context'], obs['service'])
+        if not unknown_transport and (tuple(sorted(endpoints)), obs['epoch']) not in blocked and (connected or obs['sender_context'] != '0000000000000000'):
             groups[key].append(i)
         event = {'schema_version':'1.0.0', 'synthetic':synthetic, 'event_id':'packet-'+fingerprint([obs['endpoints'],obs['epoch'],obs['stream_sequence'],obs['pdu_sha256']] if replay else obs),
                  'source_ref':obs['source_refs'][0], 'event_time':None, 'ingest_time':None,
@@ -432,7 +500,7 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
             association(i, 'unsupported', 'unknown_transport_in_capture')
         elif (tuple(sorted(endpoints)), obs['epoch']) in blocked:
             association(i, 'unsupported', 'rejected_stream_in_connection_epoch')
-        elif obs['sender_context'] == '0000000000000000':
+        elif not connected and obs['sender_context'] == '0000000000000000':
             association(i, 'unsupported', 'zero_sender_context')
     claims, edges = [], []
     for members in groups.values():
@@ -472,11 +540,15 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
     index._verified()
     if replay:
         return {'events':events, 'observations':observations, 'unsupported':rejected, 'pending':incomplete,
+                **({'ignored':{'out_of_scope_frames':dict(sorted(ignored.items())),'control_pdus':dict(sorted(control_pdus.items()))}}
+                   if ignored or control_pdus else {}),
                 'connection_controls':controls, 'quality':{'status':'partial','reasons':['arrived_prefix_only','bounded_subset']}}
     return {'adapter_version':('bounded-packet-2' if extended else 'synthetic-packet-1'), 'synthetic':synthetic, 'file_sha256':index.digest,
             **({'file_sha256s':index.file_sha256s, 'capture_order':'declared_file_then_original_frame'}
                if multiple else {}),
             'events':events, 'graph':graph, 'observations':observations, 'unsupported':rejected,
+            **({'ignored':{'out_of_scope_frames':dict(sorted(ignored.items())),'control_pdus':dict(sorted(control_pdus.items()))}}
+               if ignored or control_pdus else {}),
             'connection_controls':controls,
             'quality':{'status':'partial', 'reasons':[('synthetic_only' if synthetic else 'real_source_unvalidated'),'real_data_unvalidated','bounded_subset']}}
 
