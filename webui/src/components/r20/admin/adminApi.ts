@@ -80,8 +80,8 @@ export const auditActionGroups: [string, [string, string][]][] = [
   ['账号', [['login', '登录'], ['logout', '退出登录'], ['user_create', '创建用户'], ['user_role_change', '修改角色'], ['user_disable', '停用用户'], ['user_enable', '启用用户'], ['user_password_reset', '重置密码'], ['user_sessions_revoke', '注销会话']]],
   ['授权', [['acl_grant', '授予数据集权限'], ['acl_revoke', '移除数据集权限'], ['request_rejected', '请求被拒绝']]],
   ['数据', [['dataset_create', '创建数据集'], ['file_upload', '上传原件'], ['file_download', '下载原件'], ['config_create', '保存配置版本'], ['preflight', '接收预检']]],
-  ['运行', [['run_create', '提交运行'], ['run_gate_rejected', '提交门禁拒绝'], ['run_retry', '重试运行'], ['run_cancel_request', '请求取消'], ['run_cancel', '取消运行'], ['result_read', '读取结果'], ['artifact_list', '列出产物'], ['artifact_download', '下载产物']]],
-  ['评估', [['evaluation_import', '导入评估'], ['evaluation_preparation_request', '请求评估准备']]],
+  ['运行', [['run_create', '提交运行'], ['run_gate_rejected', '提交门禁拒绝'], ['run_retry', '重试运行'], ['run_cancel_request', '请求取消'], ['run_cancel', '取消运行'], ['result_read', '读取结果'], ['compact_query', '紧凑结果查询'], ['artifact_list', '列出产物'], ['artifact_download', '下载产物'], ['legacy_artifact_list', '列出旧版产物'], ['legacy_artifact_download', '下载旧版产物']]],
+  ['评估', [['evaluation_import', '导入评估'], ['evaluation_list_read', '读取评估列表'], ['evaluation_input_read', '读取评估输入'], ['evaluation_preparation_request', '请求评估准备'], ['evaluation_preparation_read', '读取评估准备']]],
 ];
 const actionLabelMap = new Map(auditActionGroups.flatMap(([, items]) => items));
 export function actionLabel(code: string) { return actionLabelMap.get(code) ?? code; }

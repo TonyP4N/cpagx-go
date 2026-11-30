@@ -89,7 +89,7 @@ paths:
         - { name: worker_stale_seconds, in: query, schema: { type: integer, minimum: 2, maximum: 3600, default: 120 } }
         - { name: queue_warn_seconds, in: query, schema: { type: integer, minimum: 1, maximum: 86400, default: 60 } }
       responses:
-        '200': { description: operations-1 with thresholds, queue, workers, storage, retained_error_counts, errors/error_page and alerts; status ok or degraded }
+        '200': { description: operations-1 with thresholds, queue, workers, storage, retained_error_counts, errors/error_page (each error carries dataset_id when bound) and alerts; status ok or degraded }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
@@ -131,11 +131,13 @@ paths:
   /api/v3/users:
     get:
       security: [{ cookieAuth: [] }]
-      description: Administrator only.
+      description: >-
+        Administrator only. At most 500 users ordered by username, each with id, username, role,
+        disabled_at, created_at, active_sessions, last_login_at and dataset_grants. Never password hashes.
       responses: { '200': { description: Users without password hashes }, '403': { $ref: '#/components/responses/Error' } }
     post:
       security: [{ cookieAuth: [] }]
-      description: Administrator only. Password must contain at least 12 characters.
+      description: Administrator only. Password must be 12 to 72 bytes (bcrypt ignores later bytes).
       requestBody:
         required: true
         content:
@@ -147,7 +149,44 @@ paths:
                 username: { type: string }
                 password: { type: string }
                 role: { enum: [admin, analyst, viewer] }
-      responses: { '201': { description: User created }, '403': { $ref: '#/components/responses/Error' } }
+      responses: { '201': { description: User created }, '403': { $ref: '#/components/responses/Error' }, '409': { description: user_conflict }, '422': { description: invalid_user } }
+  /api/v3/users/{user_id}:
+    parameters: [{ in: path, name: user_id, required: true, schema: { type: string } }]
+    patch:
+      security: [{ cookieAuth: [] }]
+      description: >-
+        Administrator only. Applies any of role, disabled, password and revoke_sessions in one
+        transaction, each audited (user_role_change, user_disable, user_enable,
+        user_password_reset, user_sessions_revoke). Disabling and password resets revoke the
+        user's sessions; when the target is the caller, the current session is kept. Enabled
+        administrators are locked before the target so the last enabled administrator cannot be
+        demoted or disabled. Login re-reads the password hash under a share lock, so a login
+        racing a reset or disable cannot keep a session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                role: { enum: [admin, analyst, viewer] }
+                disabled: { type: boolean }
+                password: { type: string, description: 12 to 72 bytes }
+                revoke_sessions: { type: boolean }
+      responses:
+        '200': { description: 'user (null if the committed change could not be re-read) and revoked_sessions' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: last_admin or self_disable }
+        '422': { description: invalid_user_update }
+  /api/v3/users/{user_id}/acl:
+    parameters: [{ in: path, name: user_id, required: true, schema: { type: string } }]
+    get:
+      security: [{ cookieAuth: [] }]
+      description: Administrator only. Explicit dataset grants of one user (dataset_id, dataset_name, access), at most 500.
+      responses: { '200': { description: grants }, '403': { $ref: '#/components/responses/Error' }, '404': { $ref: '#/components/responses/Error' } }
   /api/v3/datasets:
     get:
       security: [{ cookieAuth: [] }]
@@ -187,6 +226,16 @@ paths:
               required: [user_id, access]
               properties: { user_id: { type: string }, access: { enum: [viewer, analyst] } }
       responses: { '200': { description: ACL granted }, '403': { $ref: '#/components/responses/Error' } }
+    get:
+      security: [{ cookieAuth: [] }]
+      description: Administrator only. Explicit grants on the dataset (user_id, username, role, disabled_at, access), owner first, at most 500.
+      responses: { '200': { description: grants }, '403': { $ref: '#/components/responses/Error' }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v3/datasets/{dataset_id}/acl/{user_id}:
+    parameters: [{ $ref: '#/components/parameters/datasetId' }, { in: path, name: user_id, required: true, schema: { type: string } }]
+    delete:
+      security: [{ cookieAuth: [] }]
+      description: Administrator only. Removes a viewer or analyst grant and audits acl_revoke. The creator's owner grant is provenance and is never removed.
+      responses: { '200': { description: Grant removed }, '403': { $ref: '#/components/responses/Error' }, '404': { $ref: '#/components/responses/Error' }, '409': { description: owner_grant } }
   /api/v3/datasets/{dataset_id}/files:
     parameters: [{ $ref: '#/components/parameters/datasetId' }]
     get:
@@ -430,8 +479,23 @@ paths:
   /api/v3/audit:
     get:
       security: [{ cookieAuth: [] }]
-      description: Administrator only; returns only server selected nonsecret fields.
-      responses: { '200': { description: Recent audit metadata }, '403': { $ref: '#/components/responses/Error' } }
+      description: >-
+        Administrator only; returns only server selected nonsecret fields, newest first, with
+        username and dataset_name joined. Without parameters, the latest 200 events. Pages by
+        event id: pass next_before as before while has_more is true. Events whose transaction
+        commits after a page was read appear on refresh, not behind the cursor. DB deadline 5 seconds.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 200 } }
+        - { name: before, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: action, in: query, schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' } }
+        - { name: user_id, in: query, schema: { type: string } }
+        - { name: dataset_id, in: query, schema: { type: string } }
+        - { name: problems, in: query, description: '1 keeps only outcomes other than ok, accepted and queued', schema: { enum: ['1'] } }
+      responses:
+        '200': { description: 'events, has_more and next_before' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { description: invalid_query }
+        '504': { description: audit_query_timeout }
 components:
   schemas:
     EvaluationPreparationResponse:

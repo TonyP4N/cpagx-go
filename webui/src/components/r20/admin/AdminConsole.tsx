@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { PageToolbar } from '../PageToolbar';
 import { AccessPanel } from './AccessPanel';
 import { AuditPanel } from './AuditPanel';
@@ -37,11 +37,14 @@ export default function AdminConsole({ me, datasets, currentDatasetId, onOpenRun
   useEffect(() => { if (currentDatasetId) setAccessDataset(currentDatasetId); }, [currentDatasetId]);
   useEffect(() => { if (!accessDataset && datasets.length) setAccessDataset(datasets[0].id); }, [accessDataset, datasets]);
 
+  // Mutations reload the list; only the newest response may replace it.
+  const usersGeneration = useRef(0);
   const loadUsers = useCallback(async () => {
+    const mine = ++usersGeneration.current;
     try {
       const value = await adminRequest<{ users: AdminUser[] }>('/users');
-      setUsers(value.users ?? []); setUsersError('');
-    } catch (cause) { setUsersError(errorText(cause)); }
+      if (usersGeneration.current === mine) { setUsers(value.users ?? []); setUsersError(''); }
+    } catch (cause) { if (usersGeneration.current === mine) setUsersError(errorText(cause)); }
   }, []);
   useEffect(() => { void loadUsers(); }, [loadUsers]);
 

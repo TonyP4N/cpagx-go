@@ -76,7 +76,7 @@ const operations = () => ({
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch({ headless: true, channel: process.env.UI_CHROME ? 'chrome' : undefined });
-  const errors = [], calls = [];
+  const errors = [], calls = [], patches = [];
   try {
     for (const theme of ['dark', 'light']) {
       const state = fixture();
@@ -103,6 +103,7 @@ const operations = () => ({
         let match = p.match(/^\/users\/([^/]+)$/);
         if (match && m === 'PATCH') {
           const user = state.users.find(u => u.id === match[1]), body = req.postDataJSON();
+          patches.push({ id: match[1], body });
           if (body.disabled === true && user.id === 'u-admin') return fail(409, 'self_disable');
           let revoked = 0;
           if (body.role) user.role = body.role;
@@ -172,12 +173,14 @@ const operations = () => ({
       await shot('admin-users-confirm');
       await detail.getByRole('button', { name: '确认停用', exact: true }).click();
       await detail.getByRole('status').filter({ hasText: '已停用，注销 1 个会话' }).waitFor();
+      assert.deepEqual(patches.at(-1), { id: 'u-ana', body: { disabled: true } });
       assert(calls.some(c => c === 'PATCH /users/u-ana'));
       await detail.getByRole('button', { name: '启用账号', exact: true }).click();
       await detail.getByRole('status').filter({ hasText: '已重新启用' }).waitFor();
       await detail.getByLabel('新密码').fill('another-long-password');
       await detail.getByRole('button', { name: '重置密码', exact: true }).click();
       await detail.getByRole('status').filter({ hasText: '密码已重置' }).waitFor();
+      assert.deepEqual(patches.at(-1), { id: 'u-ana', body: { password: 'another-long-password' } });
 
       // Self guards are visible before the server refuses.
       await page.getByRole('button', { name: '管理用户 tanaka', exact: true }).click();
