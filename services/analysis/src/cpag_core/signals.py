@@ -34,11 +34,17 @@ class DictSource:
     def field(self, kind, index, path):
         value = self.analysis[kind][index]
         for part in path:
-            value = value.get(part) if isinstance(value, dict) else None
+            if isinstance(value, dict):
+                value = value.get(part)
+            elif isinstance(value, list) and type(part) is int and 0 <= part < len(value):
+                value = value[part]
+            else:
+                return None
         return value
 
-    def row(self, kind, index):
-        return self.analysis[kind][index]
+    def length(self, kind, index, path):
+        value = self.field(kind, index, path)
+        return len(value) if isinstance(value, list) else 0
 
     def orphans(self):
         return list(self.analysis.get('orphan_change_ids') or [])
@@ -68,8 +74,13 @@ class ReaderSource:
     def field(self, kind, index, path):
         return self._optional([kind, index] + list(path))
 
-    def row(self, kind, index):
-        return self._get([kind, index])
+    def length(self, kind, index, path):
+        try:
+            return self.reader.page(self.root, path=self.base + [kind, index] + list(path), offset=0, limit=1)['total']
+        except ValueError as error:
+            if str(error) in ('shared_selection_missing', 'shared_page_requires_array'):
+                return 0
+            raise
 
     def orphans(self):
         return list(self._optional(['orphan_change_ids']) or [])
@@ -84,21 +95,25 @@ def _order_key(entry):
     return (start if start is not None else float('inf'), str(identity))
 
 
-def _operation_item(op):
-    mapping = op.get('mapping') or {}
-    return {'operation_id': op.get('operation_id'), 'interval': (op.get('time') or {}).get('interval'),
-            'operation': op.get('operation'), 'tag_path': op.get('tag_path'), 'written_value': op.get('written_value'),
-            'source_endpoint': op.get('source_endpoint'), 'destination_endpoint': op.get('destination_endpoint'),
-            'asset_id': mapping.get('asset_id'), 'tag': mapping.get('tag'), 'expected_value': mapping.get('expected_value'),
-            'rule_ids': mapping.get('rule_ids') or [], 'response_state': (op.get('response') or {}).get('state'),
-            'window': op.get('window'), 'counterevidence': sorted({c.get('reason') for c in op.get('counterevidence') or [] if c.get('reason')}),
-            'unknown_reasons': op.get('unknown_reasons') or []}
+def _operation_item(source, index):
+    # Field-by-field projection: covered-sample evidence arrays inside a record are never materialized.
+    def get(*path):
+        return source.field('operations', index, list(path))
+    reasons = {get('counterevidence', number, 'reason') for number in range(source.length('operations', index, ['counterevidence']))}
+    return {'operation_id': get('operation_id'), 'interval': get('time', 'interval'),
+            'operation': get('operation'), 'tag_path': get('tag_path'), 'written_value': get('written_value'),
+            'source_endpoint': get('source_endpoint'), 'destination_endpoint': get('destination_endpoint'),
+            'asset_id': get('mapping', 'asset_id'), 'tag': get('mapping', 'tag'), 'expected_value': get('mapping', 'expected_value'),
+            'rule_ids': get('mapping', 'rule_ids') or [], 'response_state': get('response', 'state'),
+            'window': get('window'), 'counterevidence': sorted(reason for reason in reasons if reason),
+            'unknown_reasons': get('unknown_reasons') or []}
 
 
-def _change_item(change):
-    result = change.get('result') or {}
-    return {'change_id': change.get('event_id'), 'interval': result.get('interval'), 'time_range': change.get('time_range'),
-            'asset_id': result.get('asset_id'), 'tag': result.get('tag'), 'before': result.get('before'), 'after': result.get('after')}
+def _change_item(source, index):
+    def get(*path):
+        return source.field('changes', index, list(path))
+    return {'change_id': get('event_id'), 'interval': get('result', 'interval'), 'time_range': get('time_range'),
+            'asset_id': get('result', 'asset_id'), 'tag': get('result', 'tag'), 'before': get('result', 'before'), 'after': get('result', 'after')}
 
 
 def summarize(source, *, limit=ITEM_LIMIT, synthetic=None):
@@ -123,8 +138,8 @@ def summarize(source, *, limit=ITEM_LIMIT, synthetic=None):
                                  (source.field('changes', index, ['result', 'asset_id']), source.field('changes', index, ['result', 'tag']))))
     # Totals and groups cover every record; full rows are read only for the bounded, time-ordered item list.
     flagged.sort(key=_order_key);unlinked.sort(key=_order_key)
-    no_effect = [_operation_item(source.row('operations', entry[0])) for entry in flagged[:limit]]
-    orphans = [_change_item(source.row('changes', entry[0])) for entry in unlinked[:limit]]
+    no_effect = [_operation_item(source, entry[0]) for entry in flagged[:limit]]
+    orphans = [_change_item(source, entry[0]) for entry in unlinked[:limit]]
     by_target, by_tag = Counter(entry[3] for entry in flagged), Counter(entry[3] for entry in unlinked)
 
     def groups(counter):

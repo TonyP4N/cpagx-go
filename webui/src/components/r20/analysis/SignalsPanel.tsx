@@ -8,7 +8,8 @@ import { instantText, Pager } from './widgets';
  * selected from every published record. They point at evidence; they are not verdicts.
  */
 export function leadValue(raw: unknown) {
-  if (typeof raw === 'number') return Number.isInteger(raw) ? String(raw) : String(Number(raw.toFixed(4)));
+  // Exact shortest round-trip form: distinct published values must never render alike.
+  if (typeof raw === 'number') return String(raw);
   if (raw === null || raw === undefined) return '未解码';
   return typeof raw === 'string' ? raw : JSON.stringify(raw);
 }
@@ -39,13 +40,13 @@ function OperationLeads({ part, mapped, selectionId, onInspect }: { part: Review
       <h4>写入后未见预期变化</h4><span className="wb-lead-count wb-mono" aria-label={`${part.total} 条`}>{part.total}</span>
       <span className="wb-mono wb-lead-code">EXPECTED CHANGE NOT SEEN</span>
     </header>
-    <p className="wb-lead-hint">已映射写入的时间窗内过程采样完整，但没有出现写入所预期的值。</p>
+    <p className="wb-lead-hint">已映射写入的时间窗内过程采样完整，但没有观测到变为预期值的变化。采样若本来就是该值，也会列在这里。</p>
     {!part.total && <p className="wb-lead-empty">{mapped ? `${mapped} 条已映射写入都没有出现这种情况。` : '本结果没有已映射写入，无法给出此类线索。请检查配置中的映射规则。'}</p>}
     <Groups groups={part.by_target} active={group} onChoose={setGroup} label="按目标标签筛选" />
     {rows.length > 0 && <ol className="wb-lead-list">{rows.map((item: OperationLead) => <li key={item.operation_id}>
       <button type="button" aria-pressed={selectionId === item.operation_id} className={selectionId === item.operation_id ? 'wb-selected-row' : undefined} onClick={() => onInspect({ kind: 'operation', id: item.operation_id })}>
         <span className="wb-lead-time">{instantText(item.interval?.[0])}</span>
-        <span className="wb-lead-main"><b className="wb-mono">{item.tag_path ?? item.operation ?? '写入'}</b> = <b className="wb-mono">{leadValue(item.written_value)}</b><span className="wb-lead-arrow" aria-hidden="true">→</span>{item.tag ?? item.asset_id ?? '未映射标签'} 预期 <b className="wb-mono">{leadValue(item.expected_value)}</b>，未出现</span>
+        <span className="wb-lead-main"><b className="wb-mono">{item.tag_path ?? item.operation ?? '写入'}</b> = <b className="wb-mono">{leadValue(item.written_value)}</b><span className="wb-lead-arrow" aria-hidden="true">→</span>{item.tag ?? item.asset_id ?? '未映射标签'} 预期变为 <b className="wb-mono">{leadValue(item.expected_value)}</b>，窗口内未见该变化</span>
         <span className="wb-chip-row">
           <span className="wb-chip wb-chip-muted">{responseText[item.response_state ?? ''] ?? '无唯一协议响应'}</span>
           {item.counterevidence.includes('unexpected_change') && <span className="wb-chip wb-chip-warn"><i className="wb-led" aria-hidden="true" />窗口内有其他值的变化</span>}
