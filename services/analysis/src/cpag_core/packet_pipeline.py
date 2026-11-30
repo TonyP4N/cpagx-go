@@ -525,6 +525,13 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
             a,b = req[0],res[0]
             association(a, 'matched', 'unique_request_response')
             association(b, 'matched', 'unique_request_response')
+            if observations[b]['operation'] != observations[a]['operation']:
+                # A reply carries only the service code; object-specific codes (0x4c on a
+                # non-symbol object) take their meaning from the matched request.
+                observations[b]['operation'] = events[b]['operation'] = observations[a]['operation']
+                for key in ('data_type', 'value', 'value_hex'):
+                    observations[b].pop(key, None)
+                events[b]['quality']['reasons'].append('operation_from_matched_request')
             claim_id = 'association-'+fingerprint([events[a]['event_id'], events[b]['event_id']])
             claims.append({'schema_version':'1.0.0', 'synthetic':synthetic, 'claim_id':claim_id,
                            'relation_type':'protocol_request_response_association', 'status':'observed',
