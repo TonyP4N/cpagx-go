@@ -8,7 +8,8 @@ SWaT A6 (Dec 2019) captures actually carry:
 * CIP Read_Tag (0x4c) and Write_Tag (0x4d) addressed by ANSI symbolic segments
   (``91 len name``) with optional member / element segments;
 * Get/Set_Attribute_Single (0x0e/0x10) with 8- or 16-bit logical segments;
-* Unconnected_Send (0x52) wrapping exactly one embedded request (unwrapped);
+* Unconnected_Send (0x52) wrapping exactly one embedded request (unwrapped); a
+  router failure reply (0xd2) is a response paired with the routed request;
 * Multiple_Service_Packet (0x0a) reported as one opaque operation (not unwrapped);
 * session and connection management (RegisterSession, Forward_Open/Close ...)
   classified as control PDUs that carry no operation.
@@ -211,11 +212,15 @@ def decode_cip_response(cip, base):
     end = 4 + 2 * cip[3]
     _need(len(cip) >= end, 'truncated_additional_status')
     data = cip[end:]
-    if service in CONTROL_SERVICES or service == 0x52:
-        return {'control': CONTROL_SERVICES.get(service, 'unconnected_send_reply')}
-    _need(service in TAG_SERVICES or service in ATTRIBUTE_SERVICES or service in OPAQUE_SERVICES,
-          'cip_service_unsupported')
-    operation = TAG_SERVICES.get(service) or ATTRIBUTE_SERVICES.get(service) or OPAQUE_SERVICES[service]
+    if service in CONTROL_SERVICES:
+        return {'control': CONTROL_SERVICES[service]}
+    # A routed request that succeeds is answered by the target's own reply (inner
+    # service | 0x80); an 0xd2 reply is the router reporting that delivery failed.
+    # It is kept as a response so the wrapped request is answered, not dropped.
+    _need(service in TAG_SERVICES or service in ATTRIBUTE_SERVICES or service in OPAQUE_SERVICES
+          or service == 0x52, 'cip_service_unsupported')
+    operation = (TAG_SERVICES.get(service) or ATTRIBUTE_SERVICES.get(service) or OPAQUE_SERVICES.get(service)
+                 or 'unconnected_send_error')
     result = {'service': service, 'direction': 'response', 'operation': operation, 'general_status': cip[2],
               'additional_status': list(struct.unpack('<' + 'H' * cip[3], cip[4:end])), 'data_hex': data.hex(),
               'ranges': {'cip.service': (base, 1), 'cip.general_status': (base + 2, 1)}}

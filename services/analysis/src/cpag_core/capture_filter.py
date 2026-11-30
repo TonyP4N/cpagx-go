@@ -12,15 +12,29 @@ so the set of mapped operations is unchanged. Frames of other connections are
 dropped and counted. The manifest records the source hash, the criteria and the
 kept frame numbers so the reduction can be re-derived and audited. The filtered
 file, not the source, is what evidence references point to.
+
+Publication is guarded: source, output and manifest must be distinct files; the
+source must hash the same on both passes; output and manifest are written to
+temporary files and renamed into place (capture first) under a lock held on
+``<output>.lock``, which is left in place.
 """
 import argparse
+from contextlib import contextmanager
 from datetime import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
+import tempfile
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX hosts run without the lock
+    fcntl = None
 
 TOOL = 'cpag-capture-filter-1'
+MAX_FRAME_BYTES = 262144  # libpcap's largest snapshot length
 MAGICS = {b'\xd4\xc3\xb2\xa1': ('<', 1000000), b'\xa1\xb2\xc3\xd4': ('>', 1000000),
           b'\x4d\x3c\xb2\xa1': ('<', 1000000000), b'\xa1\xb2\x3c\x4d': ('>', 1000000000)}
 
@@ -29,7 +43,7 @@ class FilterError(ValueError):
     pass
 
 
-def _records(path):
+def _records(path, max_frame_bytes=MAX_FRAME_BYTES):
     """Yield (frame_number, seconds_float, header_bytes, frame_bytes) from a classic PCAP."""
     with Path(path).open('rb') as stream:
         header = stream.read(24)
@@ -47,6 +61,8 @@ def _records(path):
             if len(record) < 16:
                 raise FilterError('truncated_record_header')
             seconds, fraction, captured, _ = struct.unpack(endian + 'IIII', record)
+            if captured > max_frame_bytes:
+                raise FilterError('frame_exceeds_max_frame_bytes')
             frame = stream.read(captured)
             if len(frame) < captured:
                 raise FilterError('truncated_frame')
@@ -95,17 +111,57 @@ def criteria_from_profile(profile):
     return sorted({r['tag_path'] for r in rules}), sorted({r['destination_ip'] for r in rules})
 
 
-def _ranges(numbers):
-    out = []
-    for n in numbers:
-        if out and out[-1][1] == n - 1:
-            out[-1][1] = n
-        else:
-            out.append([n, n])
-    return out
+def _add_range(ranges, n):
+    if ranges and ranges[-1][1] == n - 1:
+        ranges[-1][1] = n
+    else:
+        ranges.append([n, n])
 
 
-def filter_capture(source, output, *, tags, servers=None, start=None, end=None):
+def _check_paths(*paths):
+    """Refuse any two of source/output/manifest naming the same file (symlink or hard link)."""
+    seen = []
+    for path in paths:
+        path = Path(path)
+        for other in seen:
+            same = path.resolve() == other.resolve()
+            if not same and path.exists() and other.exists():
+                same = os.path.samefile(path, other)
+            if same:
+                raise FilterError('source_output_manifest_must_differ')
+        seen.append(path)
+
+
+@contextmanager
+def _locked(output):
+    """Serialize runs that publish to the same output (released on exit or crash)."""
+    if fcntl is None:
+        yield
+        return
+    with open(str(output) + '.lock', 'a') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise FilterError('output_in_use_by_another_run') from None
+        yield
+
+
+def _temporary(target):
+    target = Path(target)
+    handle = tempfile.NamedTemporaryFile(dir=target.parent, prefix='.' + target.name + '.', suffix='.partial', delete=False)
+    return handle, Path(handle.name)
+
+
+def filter_capture(source, output, *, tags, servers=None, start=None, end=None, manifest=None,
+                   max_frame_bytes=MAX_FRAME_BYTES):
+    """Write the filtered capture (and the manifest, if a path is given); return the manifest."""
+    _check_paths(*[p for p in (source, output, manifest) if p is not None])
+    with _locked(output):
+        return _filter(source, output, tags=tags, servers=servers, start=start, end=end,
+                       manifest_path=manifest, max_frame_bytes=max_frame_bytes)
+
+
+def _filter(source, output, *, tags, servers, start, end, manifest_path, max_frame_bytes):
     needles = {needle(tag) for tag in tags}
     if not needles:
         raise FilterError('no_tags_selected')
@@ -117,7 +173,7 @@ def filter_capture(source, output, *, tags, servers=None, start=None, end=None):
     # with the tail of the previous payload in the same direction (over-keeping is safe).
     carry, overlap = {}, max(len(item) for item in needles) - 1
     first = last = None
-    for number, when, header, frame in _records(source):
+    for number, when, header, frame in _records(source, max_frame_bytes):
         digest.update(header)
         digest.update(frame)
         if number == 0:
@@ -138,18 +194,43 @@ def filter_capture(source, output, *, tags, servers=None, start=None, end=None):
         carry[direction] = window[-overlap:] if overlap else b''
         if any(item in window for item in needles):
             selected.add(tuple(sorted(((src, sport), (dst, dport)))))
-    kept, kept_numbers = 0, []
-    out_digest = hashlib.sha256()
-    with Path(output).open('wb') as sink:
-        for number, _, header, frame in _records(source):
-            if number:
-                parsed = _tcp(frame)
-                if parsed is None or tuple(sorted(((parsed[0], parsed[1]), (parsed[2], parsed[3])))) not in selected:
-                    continue
-                kept += 1
-                kept_numbers.append(number)
-            sink.write(header + frame)
-            out_digest.update(header + frame)
+    kept, ranges = 0, []
+    out_digest, again = hashlib.sha256(), hashlib.sha256()
+    sink, partial = _temporary(output)
+    note_partial = None
+    try:
+        with sink:
+            for number, _, header, frame in _records(source, max_frame_bytes):
+                again.update(header)
+                again.update(frame)
+                if number:
+                    parsed = _tcp(frame)
+                    if parsed is None or tuple(sorted(((parsed[0], parsed[1]), (parsed[2], parsed[3])))) not in selected:
+                        continue
+                    kept += 1
+                    _add_range(ranges, number)
+                sink.write(header + frame)
+                out_digest.update(header + frame)
+        if again.digest() != digest.digest():
+            raise FilterError('source_changed_during_filter')
+        manifest = _manifest(source, output, digest, total, first, last, tags, servers, start, end, selected,
+                             out_digest, kept, ranges)
+        if manifest_path is not None:
+            note, note_partial = _temporary(manifest_path)
+            with note:
+                note.write((json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode())
+        os.replace(partial, output)
+        if manifest_path is not None:
+            os.replace(note_partial, manifest_path)
+    except BaseException:
+        for leftover in (partial, note_partial):
+            if leftover is not None and leftover.exists():
+                leftover.unlink()
+        raise
+    return manifest
+
+
+def _manifest(source, output, digest, total, first, last, tags, servers, start, end, selected, out_digest, kept, ranges):
     return {'tool': TOOL,
             'source': {'name': Path(source).name, 'sha256': digest.hexdigest(), 'size_bytes': Path(source).stat().st_size,
                        'frames': total, 'first_time': first, 'last_time': last},
@@ -159,7 +240,7 @@ def filter_capture(source, output, *, tags, servers=None, start=None, end=None):
                                             for a, b in (sorted(key, key=lambda e: e[1] == 44818) for key in selected)],
                                            key=lambda c: (c['server'], c['client'])),
             'output': {'name': Path(output).name, 'sha256': out_digest.hexdigest(), 'frames': kept,
-                       'source_frame_ranges': _ranges(kept_numbers)},
+                       'source_frame_ranges': ranges},
             'limitations': ['frames_outside_selected_connections_not_analyzed', 'connection_identity_is_capture_4_tuple',
                             'tag_match_is_byte_pattern_then_verified_by_decoder']}
 
@@ -174,6 +255,7 @@ def main():
     parser.add_argument('--server', action='append', default=[])
     parser.add_argument('--start', help='ISO time with zone; selection window only')
     parser.add_argument('--end')
+    parser.add_argument('--max-frame-bytes', type=int, default=MAX_FRAME_BYTES)
     args = parser.parse_args()
     try:
         tags, servers = list(args.tag), list(args.server)
@@ -181,10 +263,10 @@ def main():
             profile_tags, profile_servers = criteria_from_profile(json.loads(Path(args.profile).read_text()))
             tags += profile_tags
             servers += profile_servers
-        manifest = filter_capture(args.source, args.output, tags=tags, servers=servers, start=args.start, end=args.end)
+        manifest = filter_capture(args.source, args.output, tags=tags, servers=servers, start=args.start, end=args.end,
+                                  manifest=args.manifest, max_frame_bytes=args.max_frame_bytes)
     except (FilterError, OSError, ValueError) as error:
         parser.exit(2, str(error) + '\n')
-    Path(args.manifest).write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
     print(json.dumps({k: manifest[k] for k in ('source', 'output')}, sort_keys=True))
 
 
