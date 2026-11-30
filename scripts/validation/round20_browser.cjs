@@ -122,14 +122,14 @@ async function crossRun(){
  }finally{release();await page.unroute(pattern);}
 }
 async function security(){
- await selectDataset('R19 formal backup-offline');await nav('用户与授权');
+ await selectDataset('R19 formal backup-offline');await nav('系统管理');await page.getByRole('tab',{name:/用户/}).click();
  const analystName='r20-analyst-'+crypto.randomBytes(3).toString('hex'),password=crypto.randomBytes(24).toString('hex');secrets.push(password);
  await page.getByLabel('新用户名',{exact:true}).fill(analystName);await page.getByLabel('初始密码',{exact:true}).fill(password);await page.getByLabel('新用户角色',{exact:true}).selectOption('analyst');
  const created=await posted(page,/\/users$/,()=>page.getByRole('button',{name:'创建用户',exact:true}).click());assert.equal(created.status,201);
- await page.getByLabel('授权用户',{exact:true}).selectOption({label:analystName});await page.getByLabel('授权级别',{exact:true}).selectOption('analyst');const granted=await posted(page,/\/datasets\/[^/]+\/acl$/,()=>page.getByRole('button',{name:'保存授权',exact:true}).click());assert(granted.status>=200&&granted.status<300);
+ await page.getByRole('tab',{name:/授权/}).click();await page.getByLabel('授权用户',{exact:true}).selectOption({label:analystName});await page.getByLabel('授权级别',{exact:true}).selectOption('analyst');const granted=await posted(page,/\/datasets\/[^/]+\/acl$/,()=>page.getByRole('button',{name:'保存授权',exact:true}).click());assert(granted.status>=200&&granted.status<300);
  const ac=await browser.newContext({viewport:{width:1440,height:960}}),ap=await ac.newPage();ap.setDefaultTimeout(30000);ap.on('dialog',d=>d.accept());
  try{
-  await ap.goto(state.url+'/workbench/');await login(ap,analystName,password);await selectDataset('R19 formal backup-offline',ap);assert.equal(await ap.getByRole('button',{name:'上传并校验',exact:true}).count(),1);assert.equal(await ap.getByRole('navigation',{name:'工作区导航'}).getByRole('link',{name:'用户与授权',exact:true}).count(),0);
+  await ap.goto(state.url+'/workbench/');await login(ap,analystName,password);await selectDataset('R19 formal backup-offline',ap);assert.equal(await ap.getByRole('button',{name:'上传并校验',exact:true}).count(),1);assert.equal(await ap.getByRole('navigation',{name:'工作区导航'}).getByRole('link',{name:'系统管理',exact:true}).count(),0);
   await ap.getByLabel('配置类型',{exact:true}).selectOption('dual');await ap.getByLabel('配置 JSON',{exact:true}).fill(fs.readFileSync(path.join(state.fixture_dir,'profile.json'),'utf8'));const saved=await posted(ap,/\/datasets\/[^/]+\/configs$/,()=>ap.getByRole('button',{name:'保存新版本',exact:true}).click());assert.equal(saved.status,201);await shot('analyst-native-config-write-allowed',ap);report.analyst={created_native:true,grant:'analyst',configuration_write_status:saved.status,admin_navigation_hidden:true};
  }finally{await ac.close();}
  const vc=await browser.newContext({viewport:{width:1440,height:960}}),vp=await vc.newPage();vp.setDefaultTimeout(30000);
@@ -233,7 +233,7 @@ async function roles(){
   await shot('retry-and-confirm-cancellation');report.retry_response={status:response.status,state:response.value.run.state};
  });
  await stage('viewer-grant-and-read-only',async()=>{
-  await selectDataset('R19 formal backup-offline');await nav('用户与授权');
+  await selectDataset('R19 formal backup-offline');await nav('系统管理');await page.getByRole('tab',{name:/授权/}).click();
   await page.getByLabel('授权用户',{exact:true}).selectOption({label:state.viewer_username});await page.getByLabel('授权级别',{exact:true}).selectOption('viewer');
   const response=await posted(page,/\/datasets\/[^/]+\/acl$/,()=>page.getByRole('button',{name:'保存授权',exact:true}).click());assert(response.status>=200&&response.status<300);
   const viewerContext=await browser.newContext({viewport:{width:1440,height:960}});const viewer=await viewerContext.newPage();viewer.setDefaultTimeout(45000);viewer.on('pageerror',e=>report.page_errors.push(scrub(e)));
@@ -243,7 +243,7 @@ async function roles(){
    await selectDataset('R19 formal backup-offline',viewer);assert.equal(await viewer.getByRole('button',{name:'上传并校验',exact:true}).count(),0);assert.equal(await viewer.getByRole('button',{name:'保存新版本',exact:true}).count(),0);
    await nav('任务中心',viewer);await viewer.getByRole('button',{name:'查看运行 '+state.offline_run_id,exact:true}).click();await nav('分析结果',viewer);await trusted(viewer);
    await viewer.getByRole('region',{name:'联动时间线',exact:true}).getByRole('button').first().click();await viewer.getByRole('region',{name:'联动原始证据',exact:true}).getByText(/已核验原始记录：本页 4 条/).waitFor();
-   assert.equal(await viewer.getByRole('navigation',{name:'工作区导航'}).getByRole('link',{name:'用户与授权',exact:true}).count(),0);await shot('viewer-authorization-boundary',viewer);
+   assert.equal(await viewer.getByRole('navigation',{name:'工作区导航'}).getByRole('link',{name:'系统管理',exact:true}).count(),0);await shot('viewer-authorization-boundary',viewer);
    await viewer.goto(state.url+'/workbench/?view=analysis&dataset='+encodeURIComponent(state.ui_cases['multi-device'].dataset_id)+'&run='+encodeURIComponent(state.ui_cases['multi-device'].run_id));
    await viewer.getByRole('alert').filter({hasText:/403|404/}).waitFor();assert.equal(await viewer.getByRole('region',{name:'关系图',exact:true}).count(),0);await shot('viewer-forbidden-deep-link',viewer);
   }finally{await viewerContext.close();}
