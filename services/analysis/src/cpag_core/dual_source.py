@@ -86,6 +86,44 @@ def references(values, _cache=None):
     return [result[k] for k in sorted(result)]
 
 
+def mapping_matches(rule, obs):
+    """Attribute mappings match exact bytes; tag mappings match a decoded Write_Tag."""
+    if rule['destination_ip']!=obs['endpoints'][1][0] or rule['service']!=obs['service']:return False
+    if 'tag_path' not in rule:
+        return 'path' in rule and rule['path']==obs.get('path') and rule['data_hex']==obs['data_hex']
+    if obs.get('operation')!='write_tag' or obs.get('tag')!=rule['tag_path']:return False
+    if 'written_value' not in rule:return True
+    value,wanted=obs.get('value'),rule['written_value']
+    if value is None:return False
+    if type(wanted) is bool:return value in (0,1) and bool(value) is wanted
+    return type(value) is not bool and equal(value,wanted)
+
+
+def effective_mapping(rule, obs):
+    """`expected_from: written_value` expects the process tag to reach the written value."""
+    if rule.get('expected_from')!='written_value':return rule
+    value=obs.get('value')
+    return {**rule,'expected_value':None if value is None or type(value) is bool else value}
+
+
+def unsupported_servers(capture, frame_accessor):
+    """PLC addresses whose ENIP connections had unsupported records, or None when a
+    record cannot be attributed to one (then every operation stays unknown)."""
+    servers=set()
+    for item in capture['unsupported']:
+        for ref in item['source_refs']:
+            try:
+                frame=frame_accessor.frame(ref) if hasattr(frame_accessor,'frame') else frame_accessor.frames[ref['frame_number']]
+            except (KeyError,ValueError,TypeError):
+                return None
+            transport=frame.get('transport',{})
+            if 'source_port' not in transport:return None
+            if transport['destination_port']==44818:servers.add(transport['destination_ip'])
+            elif transport['source_port']==44818:servers.add(transport['source_ip'])
+            else:return None
+    return servers
+
+
 def operation_time_reasons(operation):
     """Time-quality summary only; absent-response protocol facts keep prior semantics."""
     return [reason for reason in operation['unknown_reasons']
@@ -246,6 +284,9 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
     elif not overlaps(ranges['network'],ranges['process']):global_unknown.append('source_intervals_disjoint')
     if budget.version and len(changes)>budget.changes:raise ValueError('change_limit')
     operations=[];candidates=[]
+    # Extended analysis scopes unsupported records to the PLC they were sent to: an
+    # undecodable PDU on a connection to another address cannot hide a write here.
+    tainted_servers=unsupported_servers(capture,frame_accessor) if extended and capture['unsupported'] else None
     response_index=defaultdict(list)
     for row in network_events:
         if row['observation']['direction']=='response' and row['event']['correlation_id'] is not None:
@@ -266,8 +307,7 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
                       'event_id':reply['event']['event_id'],'time':reply['time'],
                       'evidence_refs':reply['observation']['source_refs']}
         interval=wrapped['time']['interval']
-        raw_matches=[rule for rule in config['mappings'] if rule['destination_ip']==obs['endpoints'][1][0]
-                 and rule['service']==obs['service'] and rule['path']==obs.get('path') and rule['data_hex']==obs['data_hex']]
+        raw_matches=[effective_mapping(rule,obs) for rule in config['mappings'] if mapping_matches(rule,obs)]
         matches=[rule for rule in raw_matches if validity(rule,interval) in ('legacy','applicable')]
         uncertain_mappings=[rule for rule in raw_matches if validity(rule,interval) in ('unknown','uncertain')]
         if uncertain_mappings:matches+=uncertain_mappings
@@ -289,7 +329,9 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
         if uncertain_mappings:unknown.append('mapping_validity_uncertain')
         if raw_matches and not matches:unknown.append('mapping_outside_validity')
         if extended and any(not all(r.get(k) for k in ('version','basis','valid_from','valid_to')) for r in matches):unknown.append('mapping_materials_missing')
-        if capture['unsupported']:unknown.append('unsupported_network_records_present')
+        if capture['unsupported'] and (tainted_servers is None or obs['endpoints'][1][0] in tainted_servers):
+            unknown.append('unsupported_network_records_present')
+        if any(r.get('expected_value') is None for r in matches):unknown.append('written_value_not_decoded')
         if len(matches)!=1:unknown.append('mapping_missing' if not matches else 'mapping_conflict')
         counter=[]
         if response['state']=='error':counter.append({'reason':'error_response','evidence_refs':response['evidence_refs']})
@@ -301,7 +343,9 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
         op={'operation_id':event['event_id'],'source_endpoint':event['endpoints']['source'],
             'destination_endpoint':event['endpoints']['destination'],'identity_scope':'captured_endpoint_only',
             'operation':obs['operation'],'protocol':event['protocol'],'path':obs.get('path'),
-            'request_data_hex':obs['data_hex'],'time':wrapped['time'],'response':response,
+            'request_data_hex':obs['data_hex'],
+            **({'tag_path':obs['tag'],'written_value':obs.get('value')} if 'tag' in obs else {}),
+            'time':wrapped['time'],'response':response,
             'mapping':{'status':'matched' if len(matches)==1 else 'missing' if not matches else 'conflict',
                        'rule_ids':[r['rule_id'] for r in matches],'config_version':config['config_version']},
             'request_evidence':obs['source_refs'],'assessment':'unknown','candidates':[],
@@ -310,7 +354,7 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
             op['mapping']['versions']=[{k:r[k] for k in ('rule_id','version','basis','valid_from','valid_to') if k in r} for r in matches]
         if len(matches)==1:
             op['mapping'].update(asset_id=matches[0]['asset_id'],tag=matches[0]['tag'],expected_value=matches[0]['expected_value'])
-        if len(matches)==1 and interval is not None and not global_unknown and not uncertain_mappings and 'mapping_materials_missing' not in unknown and not response_time_blocked and (not response_clock_guard or wrapped['time']['status']=='configured'):
+        if len(matches)==1 and interval is not None and not global_unknown and not uncertain_mappings and 'mapping_materials_missing' not in unknown and 'written_value_not_decoded' not in unknown and not response_time_blocked and (not response_clock_guard or wrapped['time']['status']=='configured'):
             rule=matches[0];key=(rule['asset_id'],rule['tag']);rows=groups.get(key,[])
             op['mapping'].update(asset_id=key[0],tag=key[1],expected_value=rule['expected_value'])
             unknown.extend(group_issues.get(key,[]))

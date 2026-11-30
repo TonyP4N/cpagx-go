@@ -1,0 +1,184 @@
+"""Real-capable (extended) ENIP/CIP decoding of Logix tag traffic on synthetic SWaT-shaped bytes."""
+import copy
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'services/analysis/src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from cpag_core.capture_filter import filter_capture  # noqa: E402
+from cpag_core.dual_source import run_dual  # noqa: E402
+from cpag_core.dual_source_rules import validate_profile  # noqa: E402
+from cpag_core.packet_pipeline import analyze_capture  # noqa: E402
+from cpag_core.parsers.logix_protocol import decode_logix_payload  # noqa: E402
+from cpag_core.parsers.packet_envelope import CaptureError  # noqa: E402
+import logix_fixtures as fx  # noqa: E402
+
+BASE = 1575606600
+WINDOW = ('2019-12-06T04:00:00Z', '2019-12-06T06:00:00Z')
+
+
+def profile(**mapping):
+    path = ROOT / 'profiles/swat-a6-attack2.example.json'
+    config = json.loads(path.read_text())
+    config['synthetic'] = True
+    for clock in config['clocks'].values():
+        clock.update(valid_from=WINDOW[0], valid_to=WINDOW[1], drift_anchor=WINDOW[0], offset_seconds=0,
+                     uncertainty_seconds=0, precision_seconds=0)
+    config['source_provenance']['collection_range'] = {'start': WINDOW[0], 'end': WINDOW[1]}
+    config['process']['columns'] = {'FIT101_Pv': config['process']['columns']['FIT101_Pv']}
+    rule = config['mappings'][0]
+    rule.update(valid_from=WINDOW[0], valid_to=WINDOW[1], **mapping)
+    for key, value in list(rule.items()):
+        if value is None:
+            del rule[key]
+    return config
+
+
+class LogixDecodeTests(unittest.TestCase):
+    def test_connected_write_tag_with_member_path_and_real_value(self):
+        pdu = fx.send_unit(fx.write_tag('HMI_FIT101.Sim_PV', 0xca, struct.pack('<f', 2.5)), 0xffe1583f, 0x336f)
+        decoded = decode_logix_payload(pdu)
+        self.assertEqual((decoded['operation'], decoded['tag'], decoded['value']), ('write_tag', 'HMI_FIT101.Sim_PV', 2.5))
+        self.assertEqual(decoded['data_type'], {'code': 0xca, 'name': 'REAL'})
+        self.assertEqual(decoded['connection'], {'id': 0xffe1583f, 'sequence': 0x336f})
+        start, length = decoded['ranges']['cip.value']
+        self.assertEqual(pdu[start:start + length], struct.pack('<f', 2.5))
+
+    def test_unconnected_send_is_unwrapped_and_structs_keep_bytes(self):
+        inner = fx.write_tag('HMI_PLANT_AUTO', 0x02a0, b'\xdb\x48' + b'\0' * 4)
+        decoded = decode_logix_payload(fx.send_rr(fx.unconnected_send(inner)))
+        self.assertEqual((decoded['service'], decoded['tag'], decoded['value']), (0x4d, 'HMI_PLANT_AUTO', None))
+        self.assertEqual(decoded['data_type']['name'], 'STRUCT')
+        self.assertEqual(decoded['routing']['via'], 'unconnected_send')
+
+    def test_read_reply_value_and_control_pdus(self):
+        reply = decode_logix_payload(fx.send_unit(fx.cip_reply(0x4c, data=struct.pack('<Hf', 0xca, 1.25)), 1, 2))
+        self.assertEqual((reply['direction'], reply['operation'], reply['value']), ('response', 'read_tag', 1.25))
+        self.assertEqual(decode_logix_payload(fx.register_session())['control'], 'register_session')
+        self.assertEqual(decode_logix_payload(fx.forward_open())['control'], 'forward_open')
+
+    def test_fail_closed_variants(self):
+        for cip, reason in ((fx.cip_request(0x4b, fx.symbolic('X')), 'cip_service_unsupported'),
+                            (fx.cip_request(0x4d, b'\x20\x01\x24\x01', b'\xca\x00\x01\x00' + b'\0' * 4), 'tag_service_requires_symbolic_path'),
+                            (fx.cip_request(0x4d, fx.symbolic('X'), b'\xca\x00\x01\x00\x00'), 'write_tag_length_mismatch'),
+                            (fx.cip_request(0x4c, b'\x91\x05ab'), 'truncated_symbolic_segment')):
+            with self.assertRaisesRegex(CaptureError, reason):
+                decode_logix_payload(fx.send_unit(cip, 1, 1))
+
+
+class LogixPipelineTests(unittest.TestCase):
+    def analyze(self, records, extended=True):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'capture.pcap'
+            path.write_bytes(fx.pcap(records))
+            return analyze_capture(str(path), synthetic=True, extended=extended)
+
+    def test_mirrored_vlan_capture_decodes_each_write_once(self):
+        result = self.analyze(fx.attack_like_capture())
+        self.assertEqual(result['unsupported'], [])
+        self.assertEqual(result['ignored']['out_of_scope_frames'], {'ipv4_non_tcp': 20, 'non_ip_ethertype_0806': 1})
+        writes = [o for o in result['observations'] if o['direction'] == 'request' and o.get('tag', '').startswith('HMI_FIT101')]
+        self.assertEqual([(o['tag'], o['value']) for o in writes], [('HMI_FIT101.Sim', 1), ('HMI_FIT101.Sim_PV', 2.5)])
+        self.assertTrue(all(o['association_status'] == 'matched' for o in result['observations']))
+        self.assertEqual(len(result['graph']['edges']), 8)
+
+    def test_strict_mode_is_unchanged(self):
+        result = self.analyze(fx.attack_like_capture(), extended=False)
+        self.assertEqual(result['events'], [])
+        self.assertTrue(any(r['reason'] == 'non_ipv4_or_vlan' for r in result['unsupported']))
+
+    def test_reused_sequence_counts_pair_in_order(self):
+        talk = fx.Conversation('192.168.1.30', '192.168.1.10', 61000, mirror=False)
+        talk.syn(0)
+        for n in range(2):
+            talk.request(1 + n, fx.send_unit(fx.read_tag('HMI_LIT301'), 9, 5))
+            talk.reply(1.01 + n, fx.send_unit(fx.cip_reply(0x4c, data=struct.pack('<Hf', 0xca, n)), 8, 5))
+        result = self.analyze(talk.frames)
+        self.assertEqual(len(result['graph']['edges']), 2)
+        values = [o['value'] for o in result['observations'] if o['direction'] == 'response']
+        self.assertEqual(values, [0.0, 1.0])
+
+
+class TagMappingTests(unittest.TestCase):
+    def run_case(self, config, records=None, rows=((0, 0), (1, 0), (2, 0), (3, 2.5), (4, 2.5), (5, 2.5), (6, 2.5))):
+        with tempfile.TemporaryDirectory() as directory:
+            d = Path(directory)
+            (d / 'network.pcap').write_bytes(fx.pcap(records or fx.attack_like_capture()))
+            (d / 'process.csv').write_text('time,FIT101_Pv\n' + ''.join(
+                f'{datetime.fromtimestamp(BASE + t, timezone.utc).isoformat().replace("+00:00", "Z")},{v}\n' for t, v in rows))
+            (d / 'profile.json').write_text(json.dumps(config))
+            run_dual([str(d / 'network.pcap')], str(d / 'process.csv'), str(d / 'profile.json'), str(d / 'out'))
+            return json.loads((d / 'out/analysis.json').read_text())
+
+    def mapped(self, result):
+        return [o for o in result['operations'] if o['mapping']['status'] == 'matched']
+
+    def test_written_value_becomes_expected_value(self):
+        result = self.run_case(profile())
+        [op] = self.mapped(result)
+        self.assertEqual((op['tag_path'], op['written_value'], op['assessment']), ('HMI_FIT101.Sim_PV', 2.5, 'expected_change_observed'))
+        self.assertEqual(op['mapping']['expected_value'], 2.5)
+        self.assertEqual(len(result['candidates']), 1)
+
+    def test_written_value_filter_and_fixed_expectation(self):
+        self.assertEqual(self.mapped(self.run_case(profile(written_value=3.0))), [])
+        [op] = self.mapped(self.run_case(profile(expected_from=None, expected_value=2.5, written_value=2.5)))
+        self.assertEqual(op['assessment'], 'expected_change_observed')
+
+    def test_no_change_is_counterevidence(self):
+        [op] = self.mapped(self.run_case(profile(), rows=[(t, 0) for t in range(10)]))
+        self.assertEqual(op['assessment'], 'no_expected_change_observed')
+
+    def test_unsupported_records_taint_only_their_plc(self):
+        other = fx.Conversation('192.168.1.40', '192.168.1.50', 62000, mirror=False)
+        other.syn(0.2)
+        other.request(0.3, fx.send_unit(fx.cip_request(0x4b, fx.symbolic('X')), 1, 1))
+        result = self.run_case(profile(), fx.attack_like_capture() + other.frames)
+        self.assertTrue(result['quality']['network_unsupported'])
+        [op] = self.mapped(result)
+        self.assertNotIn('unsupported_network_records_present', op['unknown_reasons'])
+        same = fx.Conversation('192.168.1.41', '192.168.1.10', 62001, mirror=False)
+        same.syn(0.2)
+        same.request(0.3, fx.send_unit(fx.cip_request(0x4b, fx.symbolic('X')), 1, 1))
+        [op] = self.mapped(self.run_case(profile(), fx.attack_like_capture() + same.frames))
+        self.assertIn('unsupported_network_records_present', op['unknown_reasons'])
+
+    def test_profile_rejects_mixed_mapping_fields(self):
+        for change, reason in (({'path': {'class': 1, 'instance': 1, 'attribute': 1}}, 'tag_mapping_forbids_attribute_fields'),
+                               ({'expected_value': 1}, 'tag_mapping_requires_one_expected_value_source')):
+            config = profile()
+            config['mappings'][0].update(change)
+            with self.assertRaisesRegex(ValueError, reason):
+                validate_profile(config)
+        config = json.loads((ROOT / 'profiles/dual-source-synthetic.json').read_text())
+        config['mappings'][0]['tag_path'] = 'X'
+        with self.assertRaises(ValueError):
+            validate_profile(config)
+
+
+class CaptureFilterTests(unittest.TestCase):
+    def test_filter_keeps_whole_mapped_connections_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as directory:
+            d = Path(directory)
+            source = d / 'big.pcap'
+            source.write_bytes(fx.pcap(fx.attack_like_capture()))
+            manifest = filter_capture(source, d / 'small.pcap', tags=['HMI_FIT101.Sim_PV'], servers=['192.168.1.10'])
+            self.assertEqual(manifest['selected_connections'], [{'client': '192.168.1.201:50201', 'server': '192.168.1.10:44818'}])
+            import hashlib
+            self.assertEqual(manifest['source']['sha256'], hashlib.sha256(source.read_bytes()).hexdigest())
+            self.assertEqual(manifest['output']['sha256'], hashlib.sha256((d / 'small.pcap').read_bytes()).hexdigest())
+            result = analyze_capture(str(d / 'small.pcap'), synthetic=True, extended=True)
+            tags = [o.get('tag') for o in result['observations'] if o['direction'] == 'request']
+            self.assertEqual(tags, ['HMI_FIT101.Sim', 'HMI_FIT101.Sim_PV'])
+            self.assertEqual(filter_capture(source, d / 'none.pcap', tags=['HMI_FIT101.Sim_PV'], servers=['192.168.1.99'])['output']['frames'], 0)
+
+
+if __name__ == '__main__':
+    unittest.main()
