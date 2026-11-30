@@ -232,13 +232,14 @@ class ReplayCoreTests(unittest.TestCase):
             self.assertEqual(outputs[0],outputs[1]);self.assertEqual(outputs[0],outputs[2])
 
     def test_terminal_offline_equivalence_preserves_every_business_field(self):
-        from cpag_core.dual_source import analyze
+        from cpag_core.dual_source import analyze, R17_VERSION
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp);net,process,_=make_case(base)
             cfg=config();inputs=ReplayInputs(net,process,cfg['process'],synthetic=True);self.addCleanup(inputs.close)
             core=ReplayCore(cfg);self.feed(inputs,core);core.finish(at(18))
             offline_profile=copy.deepcopy(cfg);offline_profile.pop('replay')
-            offline=analyze(net,process,offline_profile)
+            # Replay keeps the R17 semantics; offline dual runs now default to the real-traffic version.
+            offline=analyze(net,process,offline_profile,_analysis_version=R17_VERSION)
             equivalent=offline_identity_projection(core.final_result(),offline,offline_profile,net,process)
             self.assertEqual(canonical(equivalent),canonical(offline))
 

@@ -252,15 +252,21 @@ def standard_ref(frame):
 
 
 @phase('network_parse')
-def analyze_capture(path, *, synthetic=None, limits=None, stream_limits=None, capture_limits=None, extended=None):
+def analyze_capture(path, *, synthetic=None, limits=None, stream_limits=None, capture_limits=None, extended=None,
+                    real_traffic=False):
+    """``real_traffic`` (bounded-dual-source-3 and later) adds the Logix decoder, one
+    802.1Q tag and out-of-scope accounting; without it results keep prior semantics."""
     if extended is None:
         extended = synthetic is False or isinstance(path, (list, tuple))
     if type(extended) is not bool:
         raise ValueError('extended must be boolean')
+    if type(real_traffic) is not bool or (real_traffic and not extended):
+        raise ValueError('real_traffic requires extended analysis')
     started = time.monotonic()
     bounds = stream_limits or StreamLimits()
     index = PacketEvidence(path, synthetic=synthetic, limits=limits, capture_limits=capture_limits)
-    return _analyze_packet_index(index, synthetic=synthetic, bounds=bounds, started=started, extended=extended, multiple=isinstance(path, (list, tuple)))
+    return _analyze_packet_index(index, synthetic=synthetic, bounds=bounds, started=started, extended=extended,
+                                 multiple=isinstance(path, (list, tuple)), real_traffic=real_traffic)
 
 
 def _ref_key(ref):
@@ -273,8 +279,16 @@ def analyze_prepared_frames(index, *, synthetic, final=False, stream_limits=None
                                  started=time.monotonic(), extended=True, replay=True, final=final)
 
 
-def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multiple=False, replay=False, final=True):
+LEGACY_VLAN_TRANSPORT = {'status': 'unsupported', 'reason': 'non_ipv4_or_vlan', 'ethertype': 0x8100}
+
+
+def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multiple=False, replay=False, final=True,
+                          real_traffic=False):
     frames = index.envelope['frames']
+    def transport_of(frame):
+        # Before the real-traffic decoder an 802.1Q frame was an unsupported ethertype.
+        transport = frame['transport']
+        return LEGACY_VLAN_TRANSPORT if 'vlan_id' in transport and not real_traffic else transport
     streams, connections = {}, {}
     controls = []
     rejected_epochs = set()
@@ -292,9 +306,9 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
         (incomplete if replay and not final and waiting else rejected).append(item)
     for f in frames:
         check_time()
-        t, ref = f['transport'], standard_ref(f)
+        t, ref = transport_of(f), standard_ref(f)
         if 'source_port' not in t:
-            scope = out_of_scope_reason(t, index.raw_frame(f) if t.get('ethertype') == 0x86dd else None) if extended else None
+            scope = out_of_scope_reason(t, index.raw_frame(f) if t.get('ethertype') == 0x86dd else None) if real_traffic else None
             if scope:
                 ignored[scope] += 1; continue
             reject(t['reason'], [ref]); continue
@@ -406,7 +420,7 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
                     try:
                         decoded = decode_payload(pdu)
                     except CaptureError as strict:
-                        if not extended:
+                        if not real_traffic:
                             raise
                         try:
                             decoded = decode_logix_payload(pdu)
@@ -496,10 +510,10 @@ def _analyze_packet_index(index, *, synthetic, bounds, started, extended, multip
     groups = defaultdict(list)
     # Out-of-scope frames (counted in `ignored`) cannot hide an ENIP segment.
     def hides_transport(frame):
-        transport = frame['transport']
+        transport = transport_of(frame)
         if 'source_port' in transport:
             return False
-        return not (extended and out_of_scope_reason(
+        return not (real_traffic and out_of_scope_reason(
             transport, index.raw_frame(frame) if transport.get('ethertype') == 0x86dd else None))
     unknown_transport = any(hides_transport(frame) for frame in frames)
     occurrences = defaultdict(int)

@@ -100,7 +100,7 @@ class LogixPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'capture.pcap'
             path.write_bytes(fx.pcap(records))
-            return analyze_capture(str(path), synthetic=True, extended=extended)
+            return analyze_capture(str(path), synthetic=True, extended=extended, real_traffic=extended)
 
     def test_mirrored_vlan_capture_decodes_each_write_once(self):
         result = self.analyze(fx.attack_like_capture())
@@ -163,6 +163,17 @@ class LogixPipelineTests(unittest.TestCase):
         self.assertTrue(all(o['association_status'] == 'matched' for o in result['observations']))
         result = self.analyze(fx.attack_like_capture() + [(0.4, ipv6_tcp(44818))])
         self.assertTrue(all(o['association_reason'] == 'unknown_transport_in_capture' for o in result['observations']))
+
+    def test_previous_bounded_semantics_without_real_traffic_decoder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'capture.pcap'
+            path.write_bytes(fx.pcap(fx.attack_like_capture()))
+            result = analyze_capture(str(path), synthetic=True, extended=True)
+        self.assertNotIn('ignored', result)
+        self.assertFalse(any(o.get('tag') for o in result['observations']))
+        self.assertTrue(any(r['reason'] == 'non_ipv4_or_vlan' for r in result['unsupported']))
+        with self.assertRaisesRegex(ValueError, 'real_traffic requires extended'):
+            analyze_capture(str(path), synthetic=True, extended=False, real_traffic=True)
 
     def test_strict_mode_is_unchanged(self):
         result = self.analyze(fx.attack_like_capture(), extended=False)
@@ -290,7 +301,7 @@ class CaptureFilterTests(unittest.TestCase):
             import hashlib
             self.assertEqual(manifest['source']['sha256'], hashlib.sha256(source.read_bytes()).hexdigest())
             self.assertEqual(manifest['output']['sha256'], hashlib.sha256((d / 'small.pcap').read_bytes()).hexdigest())
-            result = analyze_capture(str(d / 'small.pcap'), synthetic=True, extended=True)
+            result = analyze_capture(str(d / 'small.pcap'), synthetic=True, extended=True, real_traffic=True)
             tags = [o.get('tag') for o in result['observations'] if o['direction'] == 'request']
             self.assertEqual(tags, ['HMI_FIT101.Sim', 'HMI_FIT101.Sim_PV'])
             self.assertEqual(filter_capture(source, d / 'none.pcap', tags=['HMI_FIT101.Sim_PV'], servers=['192.168.1.99'])['output']['frames'], 0)
@@ -308,7 +319,7 @@ class CaptureFilterTests(unittest.TestCase):
             (d / 'split.pcap').write_bytes(fx.pcap(talk.frames))
             manifest = filter_capture(d / 'split.pcap', d / 'kept.pcap', tags=['HMI_FIT101.Sim_PV'])
             self.assertEqual(manifest['output']['frames'], len(talk.frames))
-            result = analyze_capture(str(d / 'kept.pcap'), synthetic=True, extended=True)
+            result = analyze_capture(str(d / 'kept.pcap'), synthetic=True, extended=True, real_traffic=True)
             self.assertEqual([o.get('tag') for o in result['observations'] if o['direction'] == 'request'], ['HMI_FIT101.Sim_PV'])
 
 

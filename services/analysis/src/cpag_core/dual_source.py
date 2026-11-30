@@ -20,6 +20,11 @@ from .pipeline import canonical, file_hash, fingerprint, write_canonical, canoni
 VERSION = 'synthetic-dual-source-1'
 R17_LEGACY_VERSION = 'bounded-dual-source-1'
 R17_VERSION = 'bounded-dual-source-2'
+# Current bounded dual-source semantics: R17 response-clock rules plus the real-traffic
+# (Logix/VLAN) decoder and PLC-scoped unsupported records. Single-source and replay
+# keep R17_VERSION; retained v1/v2 runs re-verify under their own semantics.
+BOUNDED_VERSION = 'bounded-dual-source-3'
+BOUNDED_VERSIONS = (R17_LEGACY_VERSION, R17_VERSION, BOUNDED_VERSION)
 LIMITATIONS = ['synthetic_only', 'no_attack_or_causality_decision',
                'response_success_is_not_physical_effect', 'endpoint_not_authenticated_actor',
                'configured_offsets_not_estimated', 'existing_bounded_protocol_subset']
@@ -135,10 +140,9 @@ def operation_time_reasons(operation):
 def analyze(network, process, config, *, _analysis_version=None):
     extended=validate_profile(config)
     budget=resolve_capacity_profile(config)
-    analysis_version=(R17_VERSION if extended else VERSION) if _analysis_version is None else _analysis_version
-    if analysis_version not in ((R17_LEGACY_VERSION,R17_VERSION) if extended else (VERSION,)):
+    analysis_version=(BOUNDED_VERSION if extended else VERSION) if _analysis_version is None else _analysis_version
+    if analysis_version not in (BOUNDED_VERSIONS if extended else (VERSION,)):
         raise ValueError('unsupported_analysis_version')
-    response_clock_guard=analysis_version==R17_VERSION
     synthetic=config['synthetic']
     networks=network_paths(network)
     if len(networks)>1 and not extended:raise ValueError('multiple_captures_require_analysis_mode')
@@ -149,6 +153,7 @@ def analyze(network, process, config, *, _analysis_version=None):
     if len(ids)!=len(set(ids)):raise ValueError('duplicate_rule_id')
     limits=parser_limits(config)
     capture=analyze_capture(networks if len(networks)>1 else networks[0],synthetic=synthetic,extended=extended,
+        real_traffic=analysis_version==BOUNDED_VERSION,
         limits=limits['packet_limits'],capture_limits=limits['capture_limits'],stream_limits=limits['stream_limits'])
     if not capture['events']:raise ValueError('unsupported_or_empty_network')
     packet=PacketEvidence(networks if len(networks)>1 else networks[0],synthetic=synthetic,limits=limits['packet_limits'],capture_limits=limits['capture_limits'])
@@ -184,13 +189,13 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
     synthetic=config['synthetic']
     identity_config=config if identity_config is None else identity_config
     analysis_version=(R17_VERSION if extended else VERSION) if _analysis_version is None else _analysis_version
-    if analysis_version not in ((R17_LEGACY_VERSION,R17_VERSION) if extended else (VERSION,)):
+    if analysis_version not in (BOUNDED_VERSIONS if extended else (VERSION,)):
         raise ValueError('unsupported_analysis_version')
     if source_contract not in ('offline','replay'):raise ValueError('unsupported_source_contract')
     if source_contract=='replay' and not extended:raise ValueError('replay_requires_bounded_profile')
     if not allow_empty and (not capture['events'] or not parsed['events']):raise ValueError('unsupported_or_empty_prepared_sources')
     if len(capture['events'])!=len(capture['observations']):raise ValueError('prepared_observation_count_mismatch')
-    response_clock_guard=analysis_version==R17_VERSION
+    response_clock_guard=analysis_version in (R17_VERSION,BOUNDED_VERSION)
     def validate_event(name,value):
         return validate('Replay'+name if source_contract=='replay' else name,value)
     if source_contract=='replay':
@@ -286,7 +291,8 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
     operations=[];candidates=[]
     # Extended analysis scopes unsupported records to the PLC they were sent to: an
     # undecodable PDU on a connection to another address cannot hide a write here.
-    tainted_servers=unsupported_servers(capture,frame_accessor) if extended and capture['unsupported'] else None
+    tainted_servers=(unsupported_servers(capture,frame_accessor)
+                     if analysis_version==BOUNDED_VERSION and capture['unsupported'] else None)
     response_index=defaultdict(list)
     for row in network_events:
         if row['observation']['direction']=='response' and row['event']['correlation_id'] is not None:
@@ -531,7 +537,7 @@ def query(output, operation_id=None, change_id=None):
     # Select historical semantics only from the retained, checked manifest. New
     # execution has no version override and always publishes the current version.
     retained_version=manifest.get('analysis_version')
-    if retained_version not in (VERSION,R17_LEGACY_VERSION,R17_VERSION):raise ValueError('unsupported_analysis_version')
+    if retained_version not in (VERSION,)+BOUNDED_VERSIONS:raise ValueError('unsupported_analysis_version')
     actual=analyze(network_sources if len(network_sources)>1 else network_sources[0],output/'sources/process.csv',config,_analysis_version=retained_version)
     if not canonical_file_matches(output/'analysis.json',actual):
         retained=strict_json((output/'analysis.json').read_text())
