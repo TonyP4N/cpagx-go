@@ -46,10 +46,8 @@ func (s *Server) serveDatasets(w http.ResponseWriter, r *http.Request, p *princi
 	}
 	switch parts[2] {
 	case "acl":
-		if len(parts) == 3 && r.Method == "POST" {
-			s.grantACL(w, r, p, id)
-			return
-		}
+		s.serveACL(w, r, p, id, parts)
+		return
 	case "files":
 		if len(parts) == 3 {
 			if r.Method == "GET" {

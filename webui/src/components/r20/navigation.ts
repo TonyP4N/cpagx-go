@@ -4,7 +4,7 @@ export const sections = {
   analysis: '分析结果',
   replay: '顺序回放',
   evaluation: '独立评估',
-  access: '用户与授权',
+  access: '系统管理',
 } as const;
 export type Section = keyof typeof sections;
 
