@@ -459,7 +459,19 @@ func (s *Server) serveSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer tx.Rollback()
-		_, e = tx.ExecContext(r.Context(), "INSERT INTO v3_sessions(id,user_id,token_hash,expires_at) VALUES($1,$2,$3,clock_timestamp()+interval '12 hours')", newID(), p.ID, tokenHash(raw))
+		// Re-read the account under a share lock: a password reset or disable that
+		// committed after the bcrypt check above invalidates this login, and one
+		// still in flight waits for this session and then revokes it.
+		var current string
+		if e = tx.QueryRowContext(r.Context(), "SELECT password_hash FROM v3_users WHERE id=$1 AND disabled_at IS NULL FOR SHARE", p.ID).Scan(&current); errors.Is(e, sql.ErrNoRows) || (e == nil && current != hash) {
+			tx.Rollback()
+			s.audit(r.Context(), nil, "", "", "login", "denied")
+			fail(w, 401, "invalid_credentials", "invalid credentials")
+			return
+		}
+		if e == nil {
+			_, e = tx.ExecContext(r.Context(), "INSERT INTO v3_sessions(id,user_id,token_hash,expires_at) VALUES($1,$2,$3,clock_timestamp()+interval '12 hours')", newID(), p.ID, tokenHash(raw))
+		}
 		if e == nil {
 			e = auditTx(r.Context(), tx, &p, "", "", "login", "ok")
 		}

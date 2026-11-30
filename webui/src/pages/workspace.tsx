@@ -207,6 +207,8 @@ export function Workspace({workbench = false}: {workbench?: boolean}) {
 
   /** Admin views link to runs in any dataset: open the dataset first, then the run. */
   async function openRunFrom(datasetId: string, runId: string) {
+    if (selectedDataset.current !== datasetId && configText.trim() &&
+        !window.confirm('当前配置草稿尚未保存。切换数据集并放弃草稿？')) return;
     navigate('tasks', datasetId, runId);
     await loadDataset(datasetId);
     if (selectedDataset.current === datasetId) await loadRun(runId);

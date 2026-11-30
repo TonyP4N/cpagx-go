@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TonyP4N/cpagx-go/internal/catalog"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -200,6 +201,35 @@ func TestAdminConsoleLifecycle(t *testing.T) {
 	}
 	if status = ana.login("ana", "ana-password-2"); status != 200 {
 		t.Fatalf("new password login=%d", status)
+	}
+
+	// A login that verified the old password while a reset is in flight must not
+	// outlive the reset: it waits on the user row and then sees the new hash.
+	resetTx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = resetTx.ExecContext(ctx, "SELECT id FROM v3_users WHERE id=$1 FOR UPDATE", ids["ana"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = resetTx.ExecContext(ctx, "UPDATE v3_users SET password_hash=(SELECT password_hash FROM v3_users WHERE username='vic') WHERE id=$1", ids["ana"]); err != nil {
+		t.Fatal(err)
+	}
+	racing := newConsoleClient(t, ts.URL)
+	loginDone := make(chan int, 1)
+	go func() { loginDone <- racing.login("ana", "ana-password-2") }()
+	time.Sleep(300 * time.Millisecond)
+	if err = resetTx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if status = <-loginDone; status != 401 {
+		t.Fatalf("login racing a reset=%d", status)
+	}
+	if status, _ = admin.do("PATCH", "/api/v3/users/"+ids["ana"], map[string]string{"password": "ana-password-2"}); status != 200 {
+		t.Fatalf("restore ana password=%d", status)
+	}
+	if status = ana.login("ana", "ana-password-2"); status != 200 {
+		t.Fatalf("ana relogin=%d", status)
 	}
 
 	// Signing out one's own sessions keeps the current one.
