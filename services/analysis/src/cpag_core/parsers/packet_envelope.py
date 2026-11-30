@@ -136,16 +136,23 @@ def _transport(frame):
     if len(frame) < 14:
         return {'status': 'unsupported', 'reason': 'short_ethernet_header'}
     ethertype = int.from_bytes(frame[12:14], 'big')
+    vlan = None
+    if ethertype == 0x8100 and len(frame) >= 18:
+        # One IEEE 802.1Q tag (e.g. a mirror/SPAN copy); stacked tags stay unsupported.
+        vlan = int.from_bytes(frame[14:16], 'big') & 0x0fff
+        ethertype = int.from_bytes(frame[16:18], 'big')
+    header = 14 if vlan is None else 18
+    tagged = {} if vlan is None else {'vlan_id': vlan, 'l2_header_length': header}
     if ethertype != 0x0800:
-        return {'status': 'unsupported', 'reason': 'non_ipv4_or_vlan', 'ethertype': ethertype}
-    packet = frame[14:]
+        return {'status': 'unsupported', 'reason': 'non_ipv4_or_vlan', 'ethertype': ethertype, **tagged}
+    packet = frame[header:]
     if len(packet) < 20 or packet[0] >> 4 != 4:
         return {'status': 'unsupported', 'reason': 'short_or_invalid_ipv4'}
     ihl = (packet[0] & 15) * 4
     total = int.from_bytes(packet[2:4], 'big')
     if ihl < 20 or total < ihl or len(packet) < total:
         return {'status': 'unsupported', 'reason': 'invalid_or_truncated_ipv4'}
-    result = {'status': 'partial', 'source_ip': str(ipaddress.IPv4Address(packet[12:16])),
+    result = {'status': 'partial', **tagged, 'source_ip': str(ipaddress.IPv4Address(packet[12:16])),
               'destination_ip': str(ipaddress.IPv4Address(packet[16:20])),
               'ip_protocol': packet[9], 'reason': 'application_semantics_unsupported'}
     if int.from_bytes(packet[6:8], 'big') & 0x3fff:

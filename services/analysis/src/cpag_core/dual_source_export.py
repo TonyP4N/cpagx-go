@@ -14,7 +14,7 @@ import uuid
 
 from . import __version__
 from .contracts import validate, validation_session
-from .dual_source import analyze, query, run_dual, strict_json, VERSION, LIMITATIONS, retained_networks, R17_VERSION, R17_LEGACY_VERSION
+from .dual_source import analyze, query, run_dual, strict_json, VERSION, LIMITATIONS, retained_networks, R17_VERSION, R17_LEGACY_VERSION, BOUNDED_VERSION, BOUNDED_VERSIONS
 from .pipeline import canonical, file_hash, fingerprint, write_canonical, canonical_file_matches
 
 
@@ -116,7 +116,7 @@ def projection(result, source_dir):
 def _warnings(result):
     quality = result['quality']
     warnings = list(quality['unknown_reasons'])
-    if result['analysis_version']==R17_VERSION:
+    if result['analysis_version'] in (R17_VERSION,BOUNDED_VERSION):
         warnings += ['operation: '+reason for issue in quality['operation_time_issues'] for reason in issue['reasons']]
     if result['synthetic'] is False:warnings.append('real_source_unvalidated')
     if any(f['state']=='unknown' for f in result.get('rule_findings',[])):warnings.append('finite_rules_have_unknown_findings')
@@ -196,7 +196,7 @@ def verify_task(output):
     source_names={p.relative_to(dual).as_posix() for p in networks}|{'sources/process.csv','sources/profile.json','analysis.json'}
     if (set(dual_manifest) != ({'schema_version','synthetic','analysis_version','config_fingerprint','files','network_inputs'} if len(networks)>1 else {'schema_version','synthetic','analysis_version','config_fingerprint','files'})
             or dual_manifest['schema_version'] != '1.0.0' or dual_manifest['synthetic'] is not manifest['synthetic']
-            or dual_manifest['analysis_version'] not in (VERSION,R17_LEGACY_VERSION,R17_VERSION)
+            or dual_manifest['analysis_version'] not in (VERSION,)+BOUNDED_VERSIONS
             or set(dual_manifest.get('files', {})) != source_names):
         raise ValueError('dual_manifest_inventory_mismatch')
     for name in source_names:

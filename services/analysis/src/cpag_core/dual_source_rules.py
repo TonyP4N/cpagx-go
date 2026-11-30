@@ -65,6 +65,16 @@ def validate_profile(config):
         or any(key in config['process'] for key in ('timestamp_format','missing_values')))
     if r17_fields and not extended:
         raise ValueError('r17_fields_require_analysis_mode')
+    for mapping in config['mappings']:
+        if mapping['service'] == 77:
+            if 'path' in mapping or 'data_hex' in mapping:
+                raise ValueError('tag_mapping_forbids_attribute_fields')
+            if ('expected_value' in mapping) == ('expected_from' in mapping):
+                raise ValueError('tag_mapping_requires_one_expected_value_source')
+            if not extended:
+                raise ValueError('tag_mapping_requires_analysis_mode')
+        elif any(key in mapping for key in ('tag_path', 'written_value', 'expected_from')):
+            raise ValueError('attribute_mapping_forbids_tag_fields')
     rules = config.get('finite_rules', [])
     if len(rules) > 100:
         raise ValueError('finite_rule_limit')

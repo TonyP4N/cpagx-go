@@ -1,0 +1,87 @@
+{
+  "schema_version": "1.0.0",
+  "synthetic": false,
+  "profile_id": "swat-a6-attack2-fit101",
+  "config_version": "swat-a6-map-v1",
+  "rule_version": "bounded-transition-v1",
+  "analysis_mode": "bounded-real-capable-v1",
+  "capacity_profile": "engineering-core-capacity-3",
+  "storage_format": "shared-observation-dag-6",
+  "storage_budget_version": "shared-storage-budget-2",
+  "clocks": {
+    "network": {
+      "offset_seconds": 0,
+      "uncertainty_seconds": 0.001,
+      "basis": "capture host timestamps taken as the reference clock",
+      "version": "swat-a6-clock-v1",
+      "valid_from": "2019-12-06T04:29:00Z",
+      "valid_to": "2019-12-06T04:46:00Z",
+      "drift_ppm": 0,
+      "drift_anchor": "2019-12-06T04:29:00Z",
+      "drift_basis": "not estimated; 15-minute window",
+      "precision_seconds": 0.001,
+      "precision_basis": "pcap microsecond timestamps"
+    },
+    "process": {
+      "offset_seconds": 2,
+      "uncertainty_seconds": 0.3,
+      "basis": "historian lags the capture by about 2 s: FIT101.Pv steps at 12:30:53-54, 12:33:53-54 and 12:43:53-54 GMT+8, 1.7-2.0 s before the Write_Tag that causes them; correction +2 s, +/-0.3 s",
+      "version": "swat-a6-clock-v1",
+      "valid_from": "2019-12-06T04:29:00Z",
+      "valid_to": "2019-12-06T04:46:00Z",
+      "drift_ppm": 0,
+      "drift_anchor": "2019-12-06T04:29:00Z",
+      "drift_basis": "not estimated; 15-minute window",
+      "precision_seconds": 0,
+      "precision_basis": "historian stamps are whole seconds; sampling within the second is covered by the change interval"
+    }
+  },
+  "window_seconds": 5,
+  "max_sample_gap_seconds": 3,
+  "change_epsilon": 0,
+  "process": {
+    "timestamp_column": "time",
+    "columns": {
+      "FIT101_Pv": {
+        "asset_id": "FIT101",
+        "tag": "FIT101.Pv",
+        "unit": "m3/h",
+        "value_type": "analog"
+      },
+      "MV101_Status": {
+        "asset_id": "MV101",
+        "tag": "MV101.Status",
+        "unit": "state",
+        "value_type": "analog"
+      }
+    }
+  },
+  "mappings": [
+    {
+      "rule_id": "fit101-simulated-value",
+      "destination_ip": "192.168.1.10",
+      "service": 77,
+      "tag_path": "HMI_FIT101.Sim_PV",
+      "expected_from": "written_value",
+      "asset_id": "FIT101",
+      "tag": "FIT101.Pv",
+      "tolerance": 0.01,
+      "version": "swat-a6-map-v1",
+      "basis": "PLC1 HMI_FIT101.Sim_PV is the simulated process value shown as FIT101.Pv while HMI_FIT101.Sim=1 (observed in A6 Dec 2019 attack 2)",
+      "valid_from": "2019-12-06T04:29:00Z",
+      "valid_to": "2019-12-06T04:46:00Z"
+    }
+  ],
+  "source_provenance": {
+    "source": "SWaT A6 (6 Dec 2019) capture Dec2019_00010 and historian Dec2019.xlsx; obtained from iTrust under its data agreement, not redistributed",
+    "release": "SWaT A6 2019",
+    "collection_range": {
+      "start": "2019-12-06T04:29:00Z",
+      "end": "2019-12-06T04:46:00Z"
+    },
+    "timezone_basis": "historian local time GMT+8 converted to UTC by scripts/swat/historian_to_csv.py",
+    "authorization_ref": "iTrust SWaT dataset request",
+    "mapping_evidence_ref": "FYP outputs/swat-attack2-profile/report.md",
+    "rules_evidence_ref": "none"
+  }
+}

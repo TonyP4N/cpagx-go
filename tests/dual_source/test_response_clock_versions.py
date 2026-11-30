@@ -14,7 +14,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(ROOT/'services/analysis/src'),str(ROOT/'scripts/validation')]
 from dual_source_fixtures import make_case
 from round17_profile import profile
-from cpag_core.dual_source import analyze, query, R17_VERSION, R17_LEGACY_VERSION, VERSION
+from cpag_core.dual_source import analyze, query, R17_VERSION, R17_LEGACY_VERSION, VERSION, BOUNDED_VERSION
 from cpag_core.dual_source_export import export_task, verify_task, query_task, _warnings
 from cpag_core.pipeline import canonical, file_hash
 
@@ -60,7 +60,7 @@ class ResponseClockVersionTests(unittest.TestCase):
                     export_task(net,p,c,base/'run');verify_task(base/'run')
                     result=json.loads((base/'run/analysis.json').read_text());graph=json.loads((base/'run/graph.json').read_text())
                     operation=result['operations'][0]
-                    self.assertEqual(result['analysis_version'],'bounded-dual-source-2')
+                    self.assertEqual(result['analysis_version'],'bounded-dual-source-3')
                     self.assertEqual(len(result['network']),2);self.assertEqual(len(result['process']),5)
                     self.assertEqual(operation['response']['state'],'success')
                     self.assertEqual(operation['response']['meaning'],'protocol_service_success_only')
@@ -177,7 +177,7 @@ class ResponseClockVersionTests(unittest.TestCase):
             sources=HISTORICAL/'dual/sources'
             export_task([sources/'network.pcap',sources/'network-001.pcap'],sources/'process.csv',sources/'profile.json',Path(tmp)/'reanalyzed')
             current=json.loads((Path(tmp)/'reanalyzed/analysis.json').read_text())
-            self.assertEqual(current['analysis_version'],R17_VERSION)
+            self.assertEqual(current['analysis_version'],BOUNDED_VERSION)
             self.assertEqual(current['candidates'],[])
             self.assertNotEqual(canonical(current),canonical(retained))
 
@@ -197,5 +197,19 @@ class ResponseClockVersionTests(unittest.TestCase):
             with self.assertRaises(ValueError):verify_task(base/'run')
             manifest['analysis_version']='unknown';manifest_path.write_bytes(canonical(manifest)+b'\n')
             with self.assertRaisesRegex(ValueError,'unsupported_analysis_version'):query(base/'run/dual',operation_id='first')
+
+    def test_retained_v2_run_reverifies_under_v2_semantics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp);net,p,c,config=self.fixture(base)
+            export_task(net,p,c,base/'run')
+            dual=base/'run/dual';manifest=json.loads((dual/'manifest.json').read_text())
+            self.assertEqual(manifest['analysis_version'],BOUNDED_VERSION)
+            previous=analyze(net,p,config,_analysis_version=R17_VERSION)
+            self.assertEqual(previous['analysis_version'],R17_VERSION)
+            (dual/'analysis.json').write_bytes(canonical(previous)+b'\n')
+            manifest['analysis_version']=R17_VERSION;manifest['files']['analysis.json']=file_hash(dual/'analysis.json')
+            (dual/'manifest.json').write_bytes(canonical(manifest)+b'\n')
+            view=query(dual,operation_id='first')
+            self.assertEqual(view['selection']['operation']['operation_id'],previous['operations'][0]['operation_id'])
 
 if __name__=='__main__':unittest.main()

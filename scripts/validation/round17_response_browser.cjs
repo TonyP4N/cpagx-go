@@ -112,7 +112,7 @@ async function inspect(context, url, runId, prefix) {
     const bytes = fs.readFileSync(filename);
     assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), state.analysis_download_sha256);
     const analysis = JSON.parse(bytes.toString('utf8'));
-    assert.equal(analysis.analysis_version, 'bounded-dual-source-2');
+    assert.equal(analysis.analysis_version, 'bounded-dual-source-3');
     assert.equal(analysis.network.length, 2);
     assert.equal(analysis.process.length, 5);
     assert.equal(analysis.changes.length, 1);

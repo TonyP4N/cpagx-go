@@ -280,8 +280,15 @@
           },
           "service": {
             "type": "integer",
-            "minimum": 16,
-            "maximum": 16
+            "enum": [
+              16,
+              77
+            ]
+          },
+          "tag_path": {
+            "type": "string",
+            "pattern": "^[!-~]+$",
+            "maxLength": 255
           },
           "path": {
             "type": "object",
@@ -350,20 +357,50 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "written_value": {
+            "type": [
+              "number",
+              "boolean"
+            ]
+          },
+          "expected_from": {
+            "enum": [
+              "written_value"
+            ]
           }
         },
         "required": [
           "rule_id",
           "destination_ip",
           "service",
-          "path",
-          "data_hex",
           "asset_id",
           "tag",
-          "expected_value",
           "tolerance"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "service": {
+              "const": 77
+            }
+          },
+          "required": [
+            "service"
+          ]
+        },
+        "then": {
+          "required": [
+            "tag_path"
+          ]
+        },
+        "else": {
+          "required": [
+            "path",
+            "data_hex",
+            "expected_value"
+          ]
+        }
       }
     },
     "analysis_mode": {

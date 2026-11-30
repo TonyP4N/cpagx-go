@@ -50,6 +50,17 @@ func check(dir string, s map[string]any, v any, path string) error {
 	if ref, ok := s["$ref"].(string); ok {
 		return validateFile(dir, ref, v, path)
 	}
+	if condition, ok := s["if"].(map[string]any); ok {
+		branch := "then"
+		if check(dir, condition, v, path) != nil {
+			branch = "else"
+		}
+		if sub, ok := s[branch].(map[string]any); ok {
+			if err := check(dir, sub, v, path); err != nil {
+				return err
+			}
+		}
+	}
 	if constant, ok := s["const"]; ok && !sameSchemaValue(v, constant) {
 		return fail("invalid constant/schema version")
 	}
