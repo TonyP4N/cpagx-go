@@ -20,6 +20,11 @@ from .pipeline import canonical, file_hash, fingerprint, write_canonical, canoni
 VERSION = 'synthetic-dual-source-1'
 R17_LEGACY_VERSION = 'bounded-dual-source-1'
 R17_VERSION = 'bounded-dual-source-2'
+# Current bounded dual-source semantics: R17 response-clock rules plus the real-traffic
+# (Logix/VLAN) decoder and PLC-scoped unsupported records. Single-source and replay
+# keep R17_VERSION; retained v1/v2 runs re-verify under their own semantics.
+BOUNDED_VERSION = 'bounded-dual-source-3'
+BOUNDED_VERSIONS = (R17_LEGACY_VERSION, R17_VERSION, BOUNDED_VERSION)
 LIMITATIONS = ['synthetic_only', 'no_attack_or_causality_decision',
                'response_success_is_not_physical_effect', 'endpoint_not_authenticated_actor',
                'configured_offsets_not_estimated', 'existing_bounded_protocol_subset']
@@ -86,6 +91,44 @@ def references(values, _cache=None):
     return [result[k] for k in sorted(result)]
 
 
+def mapping_matches(rule, obs):
+    """Attribute mappings match exact bytes; tag mappings match a decoded Write_Tag."""
+    if rule['destination_ip']!=obs['endpoints'][1][0] or rule['service']!=obs['service']:return False
+    if 'tag_path' not in rule:
+        return 'path' in rule and rule['path']==obs.get('path') and rule['data_hex']==obs['data_hex']
+    if obs.get('operation')!='write_tag' or obs.get('tag')!=rule['tag_path']:return False
+    if 'written_value' not in rule:return True
+    value,wanted=obs.get('value'),rule['written_value']
+    if value is None:return False
+    if type(wanted) is bool:return value in (0,1) and bool(value) is wanted
+    return type(value) is not bool and equal(value,wanted)
+
+
+def effective_mapping(rule, obs):
+    """`expected_from: written_value` expects the process tag to reach the written value."""
+    if rule.get('expected_from')!='written_value':return rule
+    value=obs.get('value')
+    return {**rule,'expected_value':None if value is None or type(value) is bool else value}
+
+
+def unsupported_servers(capture, frame_accessor):
+    """PLC addresses whose ENIP connections had unsupported records, or None when a
+    record cannot be attributed to one (then every operation stays unknown)."""
+    servers=set()
+    for item in capture['unsupported']:
+        for ref in item['source_refs']:
+            try:
+                frame=frame_accessor.frame(ref) if hasattr(frame_accessor,'frame') else frame_accessor.frames[ref['frame_number']]
+            except (KeyError,ValueError,TypeError):
+                return None
+            transport=frame.get('transport',{})
+            if 'source_port' not in transport:return None
+            if transport['destination_port']==44818:servers.add(transport['destination_ip'])
+            elif transport['source_port']==44818:servers.add(transport['source_ip'])
+            else:return None
+    return servers
+
+
 def operation_time_reasons(operation):
     """Time-quality summary only; absent-response protocol facts keep prior semantics."""
     return [reason for reason in operation['unknown_reasons']
@@ -97,10 +140,9 @@ def operation_time_reasons(operation):
 def analyze(network, process, config, *, _analysis_version=None):
     extended=validate_profile(config)
     budget=resolve_capacity_profile(config)
-    analysis_version=(R17_VERSION if extended else VERSION) if _analysis_version is None else _analysis_version
-    if analysis_version not in ((R17_LEGACY_VERSION,R17_VERSION) if extended else (VERSION,)):
+    analysis_version=(BOUNDED_VERSION if extended else VERSION) if _analysis_version is None else _analysis_version
+    if analysis_version not in (BOUNDED_VERSIONS if extended else (VERSION,)):
         raise ValueError('unsupported_analysis_version')
-    response_clock_guard=analysis_version==R17_VERSION
     synthetic=config['synthetic']
     networks=network_paths(network)
     if len(networks)>1 and not extended:raise ValueError('multiple_captures_require_analysis_mode')
@@ -111,6 +153,7 @@ def analyze(network, process, config, *, _analysis_version=None):
     if len(ids)!=len(set(ids)):raise ValueError('duplicate_rule_id')
     limits=parser_limits(config)
     capture=analyze_capture(networks if len(networks)>1 else networks[0],synthetic=synthetic,extended=extended,
+        real_traffic=analysis_version==BOUNDED_VERSION,
         limits=limits['packet_limits'],capture_limits=limits['capture_limits'],stream_limits=limits['stream_limits'])
     if not capture['events']:raise ValueError('unsupported_or_empty_network')
     packet=PacketEvidence(networks if len(networks)>1 else networks[0],synthetic=synthetic,limits=limits['packet_limits'],capture_limits=limits['capture_limits'])
@@ -146,13 +189,13 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
     synthetic=config['synthetic']
     identity_config=config if identity_config is None else identity_config
     analysis_version=(R17_VERSION if extended else VERSION) if _analysis_version is None else _analysis_version
-    if analysis_version not in ((R17_LEGACY_VERSION,R17_VERSION) if extended else (VERSION,)):
+    if analysis_version not in (BOUNDED_VERSIONS if extended else (VERSION,)):
         raise ValueError('unsupported_analysis_version')
     if source_contract not in ('offline','replay'):raise ValueError('unsupported_source_contract')
     if source_contract=='replay' and not extended:raise ValueError('replay_requires_bounded_profile')
     if not allow_empty and (not capture['events'] or not parsed['events']):raise ValueError('unsupported_or_empty_prepared_sources')
     if len(capture['events'])!=len(capture['observations']):raise ValueError('prepared_observation_count_mismatch')
-    response_clock_guard=analysis_version==R17_VERSION
+    response_clock_guard=analysis_version in (R17_VERSION,BOUNDED_VERSION)
     def validate_event(name,value):
         return validate('Replay'+name if source_contract=='replay' else name,value)
     if source_contract=='replay':
@@ -246,6 +289,10 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
     elif not overlaps(ranges['network'],ranges['process']):global_unknown.append('source_intervals_disjoint')
     if budget.version and len(changes)>budget.changes:raise ValueError('change_limit')
     operations=[];candidates=[]
+    # Extended analysis scopes unsupported records to the PLC they were sent to: an
+    # undecodable PDU on a connection to another address cannot hide a write here.
+    tainted_servers=(unsupported_servers(capture,frame_accessor)
+                     if analysis_version==BOUNDED_VERSION and capture['unsupported'] else None)
     response_index=defaultdict(list)
     for row in network_events:
         if row['observation']['direction']=='response' and row['event']['correlation_id'] is not None:
@@ -266,8 +313,7 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
                       'event_id':reply['event']['event_id'],'time':reply['time'],
                       'evidence_refs':reply['observation']['source_refs']}
         interval=wrapped['time']['interval']
-        raw_matches=[rule for rule in config['mappings'] if rule['destination_ip']==obs['endpoints'][1][0]
-                 and rule['service']==obs['service'] and rule['path']==obs.get('path') and rule['data_hex']==obs['data_hex']]
+        raw_matches=[effective_mapping(rule,obs) for rule in config['mappings'] if mapping_matches(rule,obs)]
         matches=[rule for rule in raw_matches if validity(rule,interval) in ('legacy','applicable')]
         uncertain_mappings=[rule for rule in raw_matches if validity(rule,interval) in ('unknown','uncertain')]
         if uncertain_mappings:matches+=uncertain_mappings
@@ -289,7 +335,9 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
         if uncertain_mappings:unknown.append('mapping_validity_uncertain')
         if raw_matches and not matches:unknown.append('mapping_outside_validity')
         if extended and any(not all(r.get(k) for k in ('version','basis','valid_from','valid_to')) for r in matches):unknown.append('mapping_materials_missing')
-        if capture['unsupported']:unknown.append('unsupported_network_records_present')
+        if capture['unsupported'] and (tainted_servers is None or obs['endpoints'][1][0] in tainted_servers):
+            unknown.append('unsupported_network_records_present')
+        if any(r.get('expected_value') is None for r in matches):unknown.append('written_value_not_decoded')
         if len(matches)!=1:unknown.append('mapping_missing' if not matches else 'mapping_conflict')
         counter=[]
         if response['state']=='error':counter.append({'reason':'error_response','evidence_refs':response['evidence_refs']})
@@ -301,7 +349,9 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
         op={'operation_id':event['event_id'],'source_endpoint':event['endpoints']['source'],
             'destination_endpoint':event['endpoints']['destination'],'identity_scope':'captured_endpoint_only',
             'operation':obs['operation'],'protocol':event['protocol'],'path':obs.get('path'),
-            'request_data_hex':obs['data_hex'],'time':wrapped['time'],'response':response,
+            'request_data_hex':obs['data_hex'],
+            **({'tag_path':obs['tag'],'written_value':obs.get('value')} if 'tag' in obs else {}),
+            'time':wrapped['time'],'response':response,
             'mapping':{'status':'matched' if len(matches)==1 else 'missing' if not matches else 'conflict',
                        'rule_ids':[r['rule_id'] for r in matches],'config_version':config['config_version']},
             'request_evidence':obs['source_refs'],'assessment':'unknown','candidates':[],
@@ -310,7 +360,7 @@ def _analyze_prepared(capture, parsed, frame_accessor, config, input_fingerprint
             op['mapping']['versions']=[{k:r[k] for k in ('rule_id','version','basis','valid_from','valid_to') if k in r} for r in matches]
         if len(matches)==1:
             op['mapping'].update(asset_id=matches[0]['asset_id'],tag=matches[0]['tag'],expected_value=matches[0]['expected_value'])
-        if len(matches)==1 and interval is not None and not global_unknown and not uncertain_mappings and 'mapping_materials_missing' not in unknown and not response_time_blocked and (not response_clock_guard or wrapped['time']['status']=='configured'):
+        if len(matches)==1 and interval is not None and not global_unknown and not uncertain_mappings and 'mapping_materials_missing' not in unknown and 'written_value_not_decoded' not in unknown and not response_time_blocked and (not response_clock_guard or wrapped['time']['status']=='configured'):
             rule=matches[0];key=(rule['asset_id'],rule['tag']);rows=groups.get(key,[])
             op['mapping'].update(asset_id=key[0],tag=key[1],expected_value=rule['expected_value'])
             unknown.extend(group_issues.get(key,[]))
@@ -487,7 +537,7 @@ def query(output, operation_id=None, change_id=None):
     # Select historical semantics only from the retained, checked manifest. New
     # execution has no version override and always publishes the current version.
     retained_version=manifest.get('analysis_version')
-    if retained_version not in (VERSION,R17_LEGACY_VERSION,R17_VERSION):raise ValueError('unsupported_analysis_version')
+    if retained_version not in (VERSION,)+BOUNDED_VERSIONS:raise ValueError('unsupported_analysis_version')
     actual=analyze(network_sources if len(network_sources)>1 else network_sources[0],output/'sources/process.csv',config,_analysis_version=retained_version)
     if not canonical_file_matches(output/'analysis.json',actual):
         retained=strict_json((output/'analysis.json').read_text())

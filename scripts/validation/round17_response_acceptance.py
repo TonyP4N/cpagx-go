@@ -20,7 +20,7 @@ from round17_acceptance import fixture, digest
 import bundle
 from cpag_core.pipeline import canonical
 
-VERSION = 'bounded-dual-source-2'
+VERSION = 'bounded-dual-source-3'  # current dual-source semantics (R17 response clock + real-traffic decoder)
 REASON = 'response_clock_validity_outside'
 
 

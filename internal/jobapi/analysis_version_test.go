@@ -12,7 +12,7 @@ import (
 func TestDualAnalysisVersionReadAndPublicationPolicy(t *testing.T) {
 	bounded := map[string]any{"analysis_mode": "bounded-real-capable-v1"}
 	legacy := map[string]any{"synthetic": true}
-	for _, version := range []string{historicalBoundedAnalysisVersion, currentBoundedAnalysisVersion} {
+	for _, version := range []string{historicalBoundedAnalysisVersion, currentBoundedAnalysisVersion, realTrafficAnalysisVersion} {
 		if got, e := dualAnalysisVersion(bounded, version); e != nil || got != version {
 			t.Fatalf("retained %s: %s %v", version, got, e)
 		}
@@ -23,7 +23,7 @@ func TestDualAnalysisVersionReadAndPublicationPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		profile map[string]any
 		version any
-	}{{bounded, "bounded-dual-source-3"}, {bounded, "synthetic-dual-source-1"}, {legacy, currentBoundedAnalysisVersion}, {bounded, nil}, {bounded, 1}} {
+	}{{bounded, "bounded-dual-source-4"}, {bounded, "synthetic-dual-source-1"}, {legacy, currentBoundedAnalysisVersion}, {bounded, nil}, {bounded, 1}} {
 		if _, e := dualAnalysisVersion(tc.profile, tc.version); e == nil {
 			t.Fatalf("unsupported version accepted: %#v", tc.version)
 		}
@@ -34,7 +34,7 @@ func TestDualAnalysisVersionReadAndPublicationPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		version   string
 		completed bool
-	}{{historicalBoundedAnalysisVersion, true}, {currentBoundedAnalysisVersion, false}, {"synthetic-dual-source-1", false}} {
+	}{{historicalBoundedAnalysisVersion, true}, {currentBoundedAnalysisVersion, false}, {realTrafficAnalysisVersion, false}, {"synthetic-dual-source-1", false}} {
 		if e := validateDualPublicationVersion(tc.version, tc.completed); e != nil {
 			t.Fatal(e)
 		}
@@ -60,9 +60,14 @@ func TestHistoricalDualResponseCompatibilityMetadata(t *testing.T) {
 		t.Fatal("retained analysis was rewritten")
 	}
 	current := map[string]any{}
-	addDualCompatibility(current, map[string]any{"analysis_version": currentBoundedAnalysisVersion})
+	addDualCompatibility(current, map[string]any{"analysis_version": realTrafficAnalysisVersion})
 	if _, exists := current["compatibility"]; exists {
 		t.Fatal("current version incorrectly marked historical")
+	}
+	previous := map[string]any{}
+	addDualCompatibility(previous, map[string]any{"analysis_version": currentBoundedAnalysisVersion})
+	if metadata, ok := previous["compatibility"].(map[string]any); !ok || metadata["status"] != "previous_semantics" || metadata["reanalysis_required"] != false {
+		t.Fatal(previous)
 	}
 }
 
