@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="72" height="72" shape-rendering="crispEdges">
+  <!-- Workbench brand mark: network lane above, process lane below, a candidate link between them. -->
+  <style>
+    .net { fill: #4D6690; } .change { fill: #5A626C; } .accent { fill: #C2410C; }
+    @media (prefers-color-scheme: dark) {
+      .net { fill: #8397B5; } .change { fill: #AEB6C0; } .accent { fill: #FF5A1F; }
+    }
+  </style>
+  <rect class="net" x="1" y="2" width="16" height="3"/>
+  <rect class="change" x="1" y="13" width="16" height="3"/>
+  <rect class="accent" x="8" y="5" width="2" height="8"/>
+</svg>
