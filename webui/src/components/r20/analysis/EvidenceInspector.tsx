@@ -4,9 +4,9 @@ import { control, JsonDetails, timeText } from './widgets';
 
 const kindLabel: Record<Selection['kind'], string> = { operation: '网络操作', change: '过程变化', candidate: '候选', node: '节点' };
 
-const stateNames: Record<string, string> = { supported_candidate: '支持', counterevidence_present: '存在反证', ambiguous: '存疑', unknown: '未知', expected_change_observed: '观测到预期变化' };
+const stateNames: Record<string, string> = { supported_candidate: '支持', counterevidence_present: '存在反证', ambiguous: '存疑', unknown: '未知', expected_change_observed: '观测到预期变化', no_expected_change_observed: '未见预期变化' };
 function stateLabel(state: string) { return stateNames[state] ?? state; }
-function stateTone(state: string) { return state === 'supported_candidate' || state === 'expected_change_observed' ? 'ok' : state === 'counterevidence_present' ? 'bad' : state === 'ambiguous' ? 'amb' : 'unk'; }
+function stateTone(state: string) { return state === 'supported_candidate' || state === 'expected_change_observed' ? 'ok' : state === 'counterevidence_present' || state === 'no_expected_change_observed' ? 'bad' : state === 'ambiguous' ? 'amb' : 'unk'; }
 
 export function shortHash(value: string) {
   return value.length > 16 ? value.slice(0, 8) + '…' + value.slice(-4) : value;

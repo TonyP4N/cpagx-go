@@ -463,7 +463,7 @@ func (s *Server) serveCompactQuery(w http.ResponseWriter, r *http.Request, id st
 	if action == "" {
 		action = "metadata"
 	}
-	allowed := map[string]bool{"metadata": true, "page": true, "get": true, "graph": true, "snapshot": true, "revisions": true, "selection": true, "evidence": true}
+	allowed := map[string]bool{"metadata": true, "page": true, "get": true, "graph": true, "snapshot": true, "revisions": true, "selection": true, "evidence": true, "signals": true}
 	if !allowed[action] {
 		return fmt.Errorf("%w: unsupported public query", ErrCompactQueryLimit)
 	}

@@ -8,8 +8,10 @@ import { CandidateList, TimelineList } from './analysis/AnalysisLists';
 import { AnalysisToolbar } from './analysis/AnalysisToolbar';
 import { EvidenceInspector } from './analysis/EvidenceInspector';
 import { control, DataNatureBar, Pager } from './analysis/widgets';
+import { SignalsPanel } from './analysis/SignalsPanel';
+import { deriveLeads, ReviewLeads, validLeads } from './analysis/signalsModel';
 
-type Data = { metadata: Row; nodes: Row[]; edges: Row[]; operations: Row[]; changes: Row[]; candidates: Row[]; totals: Record<string, number>; compact: boolean; replay: boolean };
+type Data = { metadata: Row; nodes: Row[]; edges: Row[]; operations: Row[]; changes: Row[]; candidates: Row[]; totals: Record<string, number>; compact: boolean; replay: boolean; leads?: ReviewLeads };
 async function read(base: string, path: string, signal: AbortSignal): Promise<Row> {
   const response = await fetch(base + path, { credentials: 'same-origin', cache: 'no-store', signal });
   const value = await response.json().catch(() => ({}));
@@ -47,6 +49,7 @@ export default function Analysis({ runId, datasetId, onError }: { runId: string;
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null), [memberPage, setMemberPage] = useState(0);
   const [statusNote, setStatusNote] = useState(''), [applied, setApplied] = useState(false);
   const [stageView, setStageView] = useState<'bridge' | 'lanes'>('bridge');
+  const [leads, setLeads] = useState<ReviewLeads | null>(null), [leadsBusy, setLeadsBusy] = useState(false), [leadsError, setLeadsError] = useState('');
   useEffect(() => { try { const saved = window.localStorage.getItem('wb-analysis-stage'); if (saved === 'lanes') setStageView('lanes'); } catch { /* storage may be blocked */ } }, []);
   function chooseStage(next: 'bridge' | 'lanes') { setStageView(next); try { window.localStorage.setItem('wb-analysis-stage', next); } catch { /* ignore */ } }
   const appliedTimer = useRef(0);
@@ -98,7 +101,7 @@ export default function Analysis({ runId, datasetId, onError }: { runId: string;
         metadata.final_snapshot_number = count - 1;
         if (snapshot && Number(snapshot) > metadata.final_snapshot_number) throw new Error('快照编号超出历史范围。');
       }
-      const totals: Record<string, number> = {}; const kinds = ['nodes', 'edges', 'operations', 'changes', 'candidates']; let values: Row[][];
+      const totals: Record<string, number> = {}; const kinds = ['nodes', 'edges', 'operations', 'changes', 'candidates']; let values: Row[][]; let legacyLeads: ReviewLeads | undefined;
       if (compact) {
         if (typeof metadata.synthetic !== 'boolean' || metadata.synthetic !== metadata.manifest?.synthetic) throw new Error('结果来源标记不一致，请核查运行产物。');
         const output = await Promise.all(kinds.map((kind, index) => pages(base, snapshot ? 'history/snapshots' : index < 2 ? 'graph.json' : 'analysis.json', snapshot ? [Number(snapshot), index < 2 ? 'graph' : 'analysis', kind] : [kind], index < 2 ? index ? capEdges : capNodes : capRows, controller.signal)));
@@ -108,9 +111,11 @@ export default function Analysis({ runId, datasetId, onError }: { runId: string;
         const body = output.data ?? output.snapshot ?? output, analysis = body.analysis ?? body.result, graph = body.graph;
         if (!analysis || !graph || typeof analysis.synthetic !== 'boolean' || graph.synthetic !== analysis.synthetic || (metadata.synthetic !== undefined && metadata.synthetic !== analysis.synthetic)) throw new Error('已核验结果结构或来源不一致，请核查运行产物。');
         values = kinds.map((kind, index) => { const rows = (index < 2 ? graph : analysis)[kind]; if (!Array.isArray(rows)) throw new Error('结果缺少必要观测列表。'); totals[kind] = rows.length; return rows.slice(0, index < 2 ? index ? capEdges : capNodes : capRows); });
+        // JSON results already hold every record, so the review leads are summarized here over all of them.
+        legacyLeads = deriveLeads(analysis);
       }
       if (generation.current === ticket && !controller.signal.aborted) {
-        setData({ metadata, compact, replay, nodes: values[0], edges: values[1], operations: values[2], changes: values[3], candidates: values[4], totals });
+        setData({ metadata, compact, replay, nodes: values[0], edges: values[1], operations: values[2], changes: values[3], candidates: values[4], totals, leads: legacyLeads });
         errorHandler.current('');
       }
     }
@@ -118,6 +123,25 @@ export default function Analysis({ runId, datasetId, onError }: { runId: string;
     return () => { generation.current++; controller.abort(); evidenceGeneration.current++; evidenceAbort.current?.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, datasetId, large, snapshot, refresh]);
+  useEffect(() => {
+    setLeads(null); setLeadsError(''); setLeadsBusy(false);
+    if (!data) return;
+    if (data.leads) { setLeads(data.leads); return; }
+    if (!data.compact) return;
+    // Shared-observation results: the server summarizes every record, not just the pages read above.
+    const controller = new AbortController();
+    setLeadsBusy(true);
+    read(base, '/signals' + (snapshot ? '?snapshot=' + encodeURIComponent(snapshot) : ''), controller.signal)
+      .then(value => {
+        if (controller.signal.aborted) return;
+        if (!validLeads(value) || value.synthetic !== data.metadata.synthetic) throw new Error('线索结构或来源标记与当前结果不一致');
+        setLeads(value);
+      })
+      .catch(reason => { if (!controller.signal.aborted) setLeadsError(reason instanceof Error ? reason.message : String(reason)); })
+      .finally(() => { if (!controller.signal.aborted) setLeadsBusy(false); });
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
   async function inspect(next: Selection, offset = 0) {
     const current = generation.current, ticket = ++evidenceGeneration.current; evidenceAbort.current?.abort(); const controller = new AbortController(); evidenceAbort.current = controller;
     setSelection(next); setEvidence(null); setEvidenceBusy(false); setError('');
@@ -238,6 +262,7 @@ export default function Analysis({ runId, datasetId, onError }: { runId: string;
         <p>{synthetic ? '合成软件验证' : '真实来源声明，适用性未验证'} · {snapshot ? `历史快照 ${snapshot}` : '终态观测'}</p>
         <p>协议响应不证明物理成功；候选关系不证明因果或攻击。未知原因、支持和反证保留在记录中。</p>
       </DataNatureBar>
+      <SignalsPanel leads={leads} busy={leadsBusy} error={leadsError} selectionId={selection?.id} onInspect={next => void inspect(next)} />
       <AnalysisBoard inspectorKey={selection?.id}
         timeline={<TimelineList rows={slice(timeline, timelinePage)} page={timelinePage} count={timeline.length} meta={`操作 ${data.operations.length}/${data.totals.operations} · 变化 ${data.changes.length}/${data.totals.changes}`} selectedIds={selectedIds} onInspect={next => void inspect(next)} onPage={setTimelinePage} />}
         candidates={<CandidateList rows={slice(candidates, candidatePage)} page={candidatePage} count={candidates.length} totalLabel={`已读取 ${data.candidates.length}/${data.totals.candidates}`} selectedIds={selectedIds} selectionId={selection?.id} onInspect={next => void inspect(next)} onPage={setCandidatePage} />}

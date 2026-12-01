@@ -143,6 +143,7 @@ jobs:
         run: |
           node ../scripts/validation/round20_analysis_model.cjs
           node scripts/check-history-model.cjs
+          node scripts/check-signals-model.cjs
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: '1'
