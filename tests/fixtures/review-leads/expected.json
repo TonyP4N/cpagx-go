@@ -1,0 +1,90 @@
+{
+ "change_without_mapped_operation": {
+  "by_tag": [
+   {
+    "asset_id": "FIT101",
+    "count": 1,
+    "tag": "FIT101.Pv"
+   }
+  ],
+  "items": [
+   {
+    "after": 1.0,
+    "asset_id": "FIT101",
+    "before": 0.0,
+    "change_id": "change-a7713a419dff14dfd66718748051028e97390639e3cc1bb16ebe0e977cbf0869",
+    "interval": [
+     1575606607.0,
+     1575606608.0
+    ],
+    "tag": "FIT101.Pv",
+    "time_range": {
+     "end": "2019-12-06T04:30:08Z",
+     "start": "2019-12-06T04:30:07Z"
+    }
+   }
+  ],
+  "returned": 1,
+  "total": 1
+ },
+ "changes": {
+  "total": 1
+ },
+ "expected_change_not_observed": {
+  "by_target": [
+   {
+    "asset_id": "FIT101",
+    "count": 1,
+    "tag": "FIT101.Pv"
+   }
+  ],
+  "items": [
+   {
+    "asset_id": "FIT101",
+    "counterevidence": [
+     "no_expected_change_in_observed_window",
+     "unexpected_change"
+    ],
+    "destination_endpoint": "192.168.1.10:44818",
+    "expected_value": 2.5,
+    "interval": [
+     1575606602.03,
+     1575606602.0300002
+    ],
+    "operation": "write_tag",
+    "operation_id": "packet-f9590d45753b72b9ad2ac78c9b3f8e66416e2c2cdc9a118aa61f7155c60054b4",
+    "response_state": "success",
+    "rule_ids": [
+     "fit101-simulated-value"
+    ],
+    "source_endpoint": "192.168.1.201:50201",
+    "tag": "FIT101.Pv",
+    "tag_path": "HMI_FIT101.Sim_PV",
+    "unknown_reasons": [],
+    "window": [
+     1575606602.03,
+     1575606607.0300002
+    ],
+    "written_value": 2.5
+   }
+  ],
+  "returned": 1,
+  "total": 1
+ },
+ "limitations": [
+  "selection_of_published_records_only",
+  "no_observed_change_does_not_prove_no_effect",
+  "unlinked_change_does_not_prove_unseen_operation",
+  "no_causality_or_attack_asserted"
+ ],
+ "operations": {
+  "by_assessment": {
+   "no_expected_change_observed": 1,
+   "unknown": 7
+  },
+  "mapped": 1,
+  "total": 8
+ },
+ "synthetic": true,
+ "version": "analyst-review-leads-1"
+}

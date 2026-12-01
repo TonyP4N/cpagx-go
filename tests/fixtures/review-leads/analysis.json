@@ -1,0 +1,1278 @@
+{
+ "analysis_version": "bounded-dual-source-3",
+ "candidates": [],
+ "changes": [
+  {
+   "event_id": "change-a7713a419dff14dfd66718748051028e97390639e3cc1bb16ebe0e977cbf0869",
+   "event_type": "observed_sample_transition",
+   "evidence_refs": [
+    {
+     "column": "FIT101_Pv",
+     "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+     "frame_number": null,
+     "raw_time": "2019-12-06T04:30:07Z",
+     "record_number": 8
+    },
+    {
+     "column": "FIT101_Pv",
+     "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+     "frame_number": null,
+     "raw_time": "2019-12-06T04:30:08Z",
+     "record_number": 9
+    }
+   ],
+   "parameters": {
+    "change_epsilon": 0,
+    "config_version": "swat-a6-map-v1",
+    "max_sample_gap_seconds": 3
+   },
+   "result": {
+    "after": 1.0,
+    "after_event_id": "d08d083c76c4a8d530db5de7bd2409d9614224a759681e0fdc7ed4e15a03e5e7",
+    "asset_id": "FIT101",
+    "before": 0.0,
+    "before_event_id": "5ec4783048232ab6036dad0cd7d5f43560753495d892ea3b381028f9867749c5",
+    "interval": [
+     1575606607.0,
+     1575606608.0
+    ],
+    "interval_start_inclusive": false,
+    "tag": "FIT101.Pv",
+    "time_semantics": "transition_somewhere_between_samples"
+   },
+   "rule_version": "bounded-transition-v1",
+   "schema_version": "1.0.0",
+   "synthetic": true,
+   "time_range": {
+    "end": "2019-12-06T04:30:08Z",
+    "start": "2019-12-06T04:30:07Z"
+   }
+  }
+ ],
+ "operations": [
+  {
+   "assessment": "unknown",
+   "candidates": [],
+   "counterevidence": [],
+   "destination_endpoint": "192.168.1.20:44818",
+   "identity_scope": "captured_endpoint_only",
+   "mapping": {
+    "config_version": "swat-a6-map-v1",
+    "rule_ids": [],
+    "status": "missing",
+    "versions": []
+   },
+   "observation_evidence": [],
+   "operation": "write_tag",
+   "operation_id": "packet-75d32ff8bce871e621645156c6107aed27ac011db9c2ab419173a9da8ab239ae",
+   "path": null,
+   "protocol": "ENIP/CPF/CIP",
+   "request_data_hex": "a0020100db4800000000",
+   "request_evidence": [
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 42,
+     "raw_time": "1575606601500000",
+     "record_number": null
+    },
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 43,
+     "raw_time": "1575606601500000",
+     "record_number": null
+    }
+   ],
+   "response": {
+    "additional_status": [],
+    "event_id": "packet-1aefcd2eeaf8eac715c48cfa34399a16fb7448914d882c0cb477e305e59022ae",
+    "evidence_refs": [
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 44,
+      "raw_time": "1575606601510000",
+      "record_number": null
+     },
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 45,
+      "raw_time": "1575606601510000",
+      "record_number": null
+     }
+    ],
+    "general_status": 0,
+    "meaning": "protocol_service_success_only",
+    "state": "success",
+    "time": {
+     "basis": "capture host timestamps taken as the reference clock",
+     "interval": [
+      1575606601.51,
+      1575606601.5100002
+     ],
+     "model": {
+      "drift_anchor": "2019-12-06T04:00:00Z",
+      "drift_basis": "not estimated; 15-minute window",
+      "drift_ppm": 0,
+      "precision_basis": "pcap microsecond timestamps",
+      "precision_seconds": 0,
+      "valid_from": "2019-12-06T04:00:00Z",
+      "valid_to": "2019-12-06T06:00:00Z",
+      "version": "swat-a6-clock-v1"
+     },
+     "offset_seconds": 0,
+     "raw": [
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 44,
+       "raw_timestamp": 1575606601510000,
+       "ticks_per_second": 1000000
+      },
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 45,
+       "raw_timestamp": 1575606601510000,
+       "ticks_per_second": 1000000
+      }
+     ],
+     "status": "configured",
+     "uncertainty_seconds": 0,
+     "unknown_reasons": []
+    }
+   },
+   "source_endpoint": "192.168.1.30:60030",
+   "support": [],
+   "tag_path": "HMI_PLANT_AUTO",
+   "time": {
+    "basis": "capture host timestamps taken as the reference clock",
+    "interval": [
+     1575606601.5,
+     1575606601.5
+    ],
+    "model": {
+     "drift_anchor": "2019-12-06T04:00:00Z",
+     "drift_basis": "not estimated; 15-minute window",
+     "drift_ppm": 0,
+     "precision_basis": "pcap microsecond timestamps",
+     "precision_seconds": 0,
+     "valid_from": "2019-12-06T04:00:00Z",
+     "valid_to": "2019-12-06T06:00:00Z",
+     "version": "swat-a6-clock-v1"
+    },
+    "offset_seconds": 0,
+    "raw": [
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 42,
+      "raw_timestamp": 1575606601500000,
+      "ticks_per_second": 1000000
+     },
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 43,
+      "raw_timestamp": 1575606601500000,
+      "ticks_per_second": 1000000
+     }
+    ],
+    "status": "configured",
+    "uncertainty_seconds": 0,
+    "unknown_reasons": []
+   },
+   "unknown_reasons": [
+    "mapping_missing"
+   ],
+   "written_value": null
+  },
+  {
+   "assessment": "unknown",
+   "candidates": [],
+   "counterevidence": [],
+   "destination_endpoint": "192.168.1.20:44818",
+   "identity_scope": "captured_endpoint_only",
+   "mapping": {
+    "config_version": "swat-a6-map-v1",
+    "rule_ids": [],
+    "status": "missing",
+    "versions": []
+   },
+   "observation_evidence": [],
+   "operation": "read_tag",
+   "operation_id": "packet-664e601e513e4e15014c9bb2d549b5a91a44319084fe8fe64ee59ca5912ebb74",
+   "path": null,
+   "protocol": "ENIP/CPF/CIP",
+   "request_data_hex": "0100",
+   "request_evidence": [
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 46,
+     "raw_time": "1575606601600000",
+     "record_number": null
+    },
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 47,
+     "raw_time": "1575606601600000",
+     "record_number": null
+    }
+   ],
+   "response": {
+    "additional_status": [],
+    "event_id": "packet-eb0b6c514d4546f748db9674744e63e44c41c0803302f5dc856503ee88cd6781",
+    "evidence_refs": [
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 48,
+      "raw_time": "1575606601610000",
+      "record_number": null
+     },
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 49,
+      "raw_time": "1575606601610000",
+      "record_number": null
+     }
+    ],
+    "general_status": 0,
+    "meaning": "protocol_service_success_only",
+    "state": "success",
+    "time": {
+     "basis": "capture host timestamps taken as the reference clock",
+     "interval": [
+      1575606601.61,
+      1575606601.6100001
+     ],
+     "model": {
+      "drift_anchor": "2019-12-06T04:00:00Z",
+      "drift_basis": "not estimated; 15-minute window",
+      "drift_ppm": 0,
+      "precision_basis": "pcap microsecond timestamps",
+      "precision_seconds": 0,
+      "valid_from": "2019-12-06T04:00:00Z",
+      "valid_to": "2019-12-06T06:00:00Z",
+      "version": "swat-a6-clock-v1"
+     },
+     "offset_seconds": 0,
+     "raw": [
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 48,
+       "raw_timestamp": 1575606601610000,
+       "ticks_per_second": 1000000
+      },
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 49,
+       "raw_timestamp": 1575606601610000,
+       "ticks_per_second": 1000000
+      }
+     ],
+     "status": "configured",
+     "uncertainty_seconds": 0,
+     "unknown_reasons": []
+    }
+   },
+   "source_endpoint": "192.168.1.30:60030",
+   "support": [],
+   "tag_path": "HMI_FIT201",
+   "time": {
+    "basis": "capture host timestamps taken as the reference clock",
+    "interval": [
+     1575606601.6,
+     1575606601.6000001
+    ],
+    "model": {
+     "drift_anchor": "2019-12-06T04:00:00Z",
+     "drift_basis": "not estimated; 15-minute window",
+     "drift_ppm": 0,
+     "precision_basis": "pcap microsecond timestamps",
+     "precision_seconds": 0,
+     "valid_from": "2019-12-06T04:00:00Z",
+     "valid_to": "2019-12-06T06:00:00Z",
+     "version": "swat-a6-clock-v1"
+    },
+    "offset_seconds": 0,
+    "raw": [
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 46,
+      "raw_timestamp": 1575606601600000,
+      "ticks_per_second": 1000000
+     },
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 47,
+      "raw_timestamp": 1575606601600000,
+      "ticks_per_second": 1000000
+     }
+    ],
+    "status": "configured",
+    "uncertainty_seconds": 0,
+    "unknown_reasons": []
+   },
+   "unknown_reasons": [
+    "mapping_missing"
+   ],
+   "written_value": null
+  },
+  {
+   "assessment": "unknown",
+   "candidates": [],
+   "counterevidence": [],
+   "destination_endpoint": "192.168.1.20:44818",
+   "identity_scope": "captured_endpoint_only",
+   "mapping": {
+    "config_version": "swat-a6-map-v1",
+    "rule_ids": [],
+    "status": "missing",
+    "versions": []
+   },
+   "observation_evidence": [],
+   "operation": "write_tag",
+   "operation_id": "packet-32680d5277d8cc3a557698350af399e5eef10f3e7eb238b65ec24a1f9e05af3a",
+   "path": null,
+   "protocol": "ENIP/CPF/CIP",
+   "request_data_hex": "a0020100db4800000000",
+   "request_evidence": [
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 52,
+     "raw_time": "1575606602000000",
+     "record_number": null
+    },
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 53,
+     "raw_time": "1575606602000000",
+     "record_number": null
+    }
+   ],
+   "response": {
+    "additional_status": [],
+    "event_id": "packet-4e54a2aa0b4029963cb051cc777563c227687b4d0d869db9633b8cd2804c92dc",
+    "evidence_refs": [
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 54,
+      "raw_time": "1575606602010000",
+      "record_number": null
+     },
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 55,
+      "raw_time": "1575606602010000",
+      "record_number": null
+     }
+    ],
+    "general_status": 0,
+    "meaning": "protocol_service_success_only",
+    "state": "success",
+    "time": {
+     "basis": "capture host timestamps taken as the reference clock",
+     "interval": [
+      1575606602.01,
+      1575606602.0100002
+     ],
+     "model": {
+      "drift_anchor": "2019-12-06T04:00:00Z",
+      "drift_basis": "not estimated; 15-minute window",
+      "drift_ppm": 0,
+      "precision_basis": "pcap microsecond timestamps",
+      "precision_seconds": 0,
+      "valid_from": "2019-12-06T04:00:00Z",
+      "valid_to": "2019-12-06T06:00:00Z",
+      "version": "swat-a6-clock-v1"
+     },
+     "offset_seconds": 0,
+     "raw": [
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 54,
+       "raw_timestamp": 1575606602010000,
+       "ticks_per_second": 1000000
+      },
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 55,
+       "raw_timestamp": 1575606602010000,
+       "ticks_per_second": 1000000
+      }
+     ],
+     "status": "configured",
+     "uncertainty_seconds": 0,
+     "unknown_reasons": []
+    }
+   },
+   "source_endpoint": "192.168.1.30:60030",
+   "support": [],
+   "tag_path": "HMI_PLANT_AUTO",
+   "time": {
+    "basis": "capture host timestamps taken as the reference clock",
+    "interval": [
+     1575606602.0,
+     1575606602.0
+    ],
+    "model": {
+     "drift_anchor": "2019-12-06T04:00:00Z",
+     "drift_basis": "not estimated; 15-minute window",
+     "drift_ppm": 0,
+     "precision_basis": "pcap microsecond timestamps",
+     "precision_seconds": 0,
+     "valid_from": "2019-12-06T04:00:00Z",
+     "valid_to": "2019-12-06T06:00:00Z",
+     "version": "swat-a6-clock-v1"
+    },
+    "offset_seconds": 0,
+    "raw": [
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 52,
+      "raw_timestamp": 1575606602000000,
+      "ticks_per_second": 1000000
+     },
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 53,
+      "raw_timestamp": 1575606602000000,
+      "ticks_per_second": 1000000
+     }
+    ],
+    "status": "configured",
+    "uncertainty_seconds": 0,
+    "unknown_reasons": []
+   },
+   "unknown_reasons": [
+    "mapping_missing"
+   ],
+   "written_value": null
+  },
+  {
+   "assessment": "unknown",
+   "candidates": [],
+   "counterevidence": [],
+   "destination_endpoint": "192.168.1.20:44818",
+   "identity_scope": "captured_endpoint_only",
+   "mapping": {
+    "config_version": "swat-a6-map-v1",
+    "rule_ids": [],
+    "status": "missing",
+    "versions": []
+   },
+   "observation_evidence": [],
+   "operation": "read_tag",
+   "operation_id": "packet-8b747abd000f980b2c669a35ae1db46ec3ab55741e546ed3463fc7958ea60c13",
+   "path": null,
+   "protocol": "ENIP/CPF/CIP",
+   "request_data_hex": "0100",
+   "request_evidence": [
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 64,
+     "raw_time": "1575606602100000",
+     "record_number": null
+    },
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 65,
+     "raw_time": "1575606602100000",
+     "record_number": null
+    }
+   ],
+   "response": {
+    "additional_status": [],
+    "event_id": "packet-180b8563cf02319907c1d1aa95e249af513d33bb31b9d484ca1a535ecc27a3de",
+    "evidence_refs": [
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 68,
+      "raw_time": "1575606602110000",
+      "record_number": null
+     },
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 69,
+      "raw_time": "1575606602110000",
+      "record_number": null
+     }
+    ],
+    "general_status": 0,
+    "meaning": "protocol_service_success_only",
+    "state": "success",
+    "time": {
+     "basis": "capture host timestamps taken as the reference clock",
+     "interval": [
+      1575606602.11,
+      1575606602.1100001
+     ],
+     "model": {
+      "drift_anchor": "2019-12-06T04:00:00Z",
+      "drift_basis": "not estimated; 15-minute window",
+      "drift_ppm": 0,
+      "precision_basis": "pcap microsecond timestamps",
+      "precision_seconds": 0,
+      "valid_from": "2019-12-06T04:00:00Z",
+      "valid_to": "2019-12-06T06:00:00Z",
+      "version": "swat-a6-clock-v1"
+     },
+     "offset_seconds": 0,
+     "raw": [
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 68,
+       "raw_timestamp": 1575606602110000,
+       "ticks_per_second": 1000000
+      },
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 69,
+       "raw_timestamp": 1575606602110000,
+       "ticks_per_second": 1000000
+      }
+     ],
+     "status": "configured",
+     "uncertainty_seconds": 0,
+     "unknown_reasons": []
+    }
+   },
+   "source_endpoint": "192.168.1.30:60030",
+   "support": [],
+   "tag_path": "HMI_FIT201",
+   "time": {
+    "basis": "capture host timestamps taken as the reference clock",
+    "interval": [
+     1575606602.1,
+     1575606602.1000001
+    ],
+    "model": {
+     "drift_anchor": "2019-12-06T04:00:00Z",
+     "drift_basis": "not estimated; 15-minute window",
+     "drift_ppm": 0,
+     "precision_basis": "pcap microsecond timestamps",
+     "precision_seconds": 0,
+     "valid_from": "2019-12-06T04:00:00Z",
+     "valid_to": "2019-12-06T06:00:00Z",
+     "version": "swat-a6-clock-v1"
+    },
+    "offset_seconds": 0,
+    "raw": [
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 64,
+      "raw_timestamp": 1575606602100000,
+      "ticks_per_second": 1000000
+     },
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 65,
+      "raw_timestamp": 1575606602100000,
+      "ticks_per_second": 1000000
+     }
+    ],
+    "status": "configured",
+    "uncertainty_seconds": 0,
+    "unknown_reasons": []
+   },
+   "unknown_reasons": [
+    "mapping_missing"
+   ],
+   "written_value": null
+  },
+  {
+   "assessment": "unknown",
+   "candidates": [],
+   "counterevidence": [],
+   "destination_endpoint": "192.168.1.20:44818",
+   "identity_scope": "captured_endpoint_only",
+   "mapping": {
+    "config_version": "swat-a6-map-v1",
+    "rule_ids": [],
+    "status": "missing",
+    "versions": []
+   },
+   "observation_evidence": [],
+   "operation": "write_tag",
+   "operation_id": "packet-885d58f3e68fcd52c0c44b303c5d282ed4fc5f3e23927acf29cfe344f2aea701",
+   "path": null,
+   "protocol": "ENIP/CPF/CIP",
+   "request_data_hex": "a0020100db4800000000",
+   "request_evidence": [
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 70,
+     "raw_time": "1575606602500000",
+     "record_number": null
+    },
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 71,
+     "raw_time": "1575606602500000",
+     "record_number": null
+    }
+   ],
+   "response": {
+    "additional_status": [],
+    "event_id": "packet-f1a7a78bc9fd47356fbf86a537c47b7f69dcf65e18c79b80e505f9c58fbbcec6",
+    "evidence_refs": [
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 72,
+      "raw_time": "1575606602510000",
+      "record_number": null
+     },
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 73,
+      "raw_time": "1575606602510000",
+      "record_number": null
+     }
+    ],
+    "general_status": 0,
+    "meaning": "protocol_service_success_only",
+    "state": "success",
+    "time": {
+     "basis": "capture host timestamps taken as the reference clock",
+     "interval": [
+      1575606602.51,
+      1575606602.5100002
+     ],
+     "model": {
+      "drift_anchor": "2019-12-06T04:00:00Z",
+      "drift_basis": "not estimated; 15-minute window",
+      "drift_ppm": 0,
+      "precision_basis": "pcap microsecond timestamps",
+      "precision_seconds": 0,
+      "valid_from": "2019-12-06T04:00:00Z",
+      "valid_to": "2019-12-06T06:00:00Z",
+      "version": "swat-a6-clock-v1"
+     },
+     "offset_seconds": 0,
+     "raw": [
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 72,
+       "raw_timestamp": 1575606602510000,
+       "ticks_per_second": 1000000
+      },
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 73,
+       "raw_timestamp": 1575606602510000,
+       "ticks_per_second": 1000000
+      }
+     ],
+     "status": "configured",
+     "uncertainty_seconds": 0,
+     "unknown_reasons": []
+    }
+   },
+   "source_endpoint": "192.168.1.30:60030",
+   "support": [],
+   "tag_path": "HMI_PLANT_AUTO",
+   "time": {
+    "basis": "capture host timestamps taken as the reference clock",
+    "interval": [
+     1575606602.5,
+     1575606602.5
+    ],
+    "model": {
+     "drift_anchor": "2019-12-06T04:00:00Z",
+     "drift_basis": "not estimated; 15-minute window",
+     "drift_ppm": 0,
+     "precision_basis": "pcap microsecond timestamps",
+     "precision_seconds": 0,
+     "valid_from": "2019-12-06T04:00:00Z",
+     "valid_to": "2019-12-06T06:00:00Z",
+     "version": "swat-a6-clock-v1"
+    },
+    "offset_seconds": 0,
+    "raw": [
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 70,
+      "raw_timestamp": 1575606602500000,
+      "ticks_per_second": 1000000
+     },
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 71,
+      "raw_timestamp": 1575606602500000,
+      "ticks_per_second": 1000000
+     }
+    ],
+    "status": "configured",
+    "uncertainty_seconds": 0,
+    "unknown_reasons": []
+   },
+   "unknown_reasons": [
+    "mapping_missing"
+   ],
+   "written_value": null
+  },
+  {
+   "assessment": "unknown",
+   "candidates": [],
+   "counterevidence": [],
+   "destination_endpoint": "192.168.1.20:44818",
+   "identity_scope": "captured_endpoint_only",
+   "mapping": {
+    "config_version": "swat-a6-map-v1",
+    "rule_ids": [],
+    "status": "missing",
+    "versions": []
+   },
+   "observation_evidence": [],
+   "operation": "read_tag",
+   "operation_id": "packet-bfa4a2ea87fc7676db98d6cde76e556a011b86c3f7f3d95b6d8fc15d1d78f356",
+   "path": null,
+   "protocol": "ENIP/CPF/CIP",
+   "request_data_hex": "0100",
+   "request_evidence": [
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 74,
+     "raw_time": "1575606602600000",
+     "record_number": null
+    },
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 75,
+     "raw_time": "1575606602600000",
+     "record_number": null
+    }
+   ],
+   "response": {
+    "additional_status": [],
+    "event_id": "packet-bb527578addd323817553e90e9e4feebe0a14ab9f594759ac480de58b63942c6",
+    "evidence_refs": [
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 76,
+      "raw_time": "1575606602610000",
+      "record_number": null
+     },
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 77,
+      "raw_time": "1575606602610000",
+      "record_number": null
+     }
+    ],
+    "general_status": 0,
+    "meaning": "protocol_service_success_only",
+    "state": "success",
+    "time": {
+     "basis": "capture host timestamps taken as the reference clock",
+     "interval": [
+      1575606602.61,
+      1575606602.6100001
+     ],
+     "model": {
+      "drift_anchor": "2019-12-06T04:00:00Z",
+      "drift_basis": "not estimated; 15-minute window",
+      "drift_ppm": 0,
+      "precision_basis": "pcap microsecond timestamps",
+      "precision_seconds": 0,
+      "valid_from": "2019-12-06T04:00:00Z",
+      "valid_to": "2019-12-06T06:00:00Z",
+      "version": "swat-a6-clock-v1"
+     },
+     "offset_seconds": 0,
+     "raw": [
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 76,
+       "raw_timestamp": 1575606602610000,
+       "ticks_per_second": 1000000
+      },
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 77,
+       "raw_timestamp": 1575606602610000,
+       "ticks_per_second": 1000000
+      }
+     ],
+     "status": "configured",
+     "uncertainty_seconds": 0,
+     "unknown_reasons": []
+    }
+   },
+   "source_endpoint": "192.168.1.30:60030",
+   "support": [],
+   "tag_path": "HMI_FIT201",
+   "time": {
+    "basis": "capture host timestamps taken as the reference clock",
+    "interval": [
+     1575606602.6,
+     1575606602.6000001
+    ],
+    "model": {
+     "drift_anchor": "2019-12-06T04:00:00Z",
+     "drift_basis": "not estimated; 15-minute window",
+     "drift_ppm": 0,
+     "precision_basis": "pcap microsecond timestamps",
+     "precision_seconds": 0,
+     "valid_from": "2019-12-06T04:00:00Z",
+     "valid_to": "2019-12-06T06:00:00Z",
+     "version": "swat-a6-clock-v1"
+    },
+    "offset_seconds": 0,
+    "raw": [
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 74,
+      "raw_timestamp": 1575606602600000,
+      "ticks_per_second": 1000000
+     },
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 75,
+      "raw_timestamp": 1575606602600000,
+      "ticks_per_second": 1000000
+     }
+    ],
+    "status": "configured",
+    "uncertainty_seconds": 0,
+    "unknown_reasons": []
+   },
+   "unknown_reasons": [
+    "mapping_missing"
+   ],
+   "written_value": null
+  },
+  {
+   "assessment": "unknown",
+   "candidates": [],
+   "counterevidence": [],
+   "destination_endpoint": "192.168.1.10:44818",
+   "identity_scope": "captured_endpoint_only",
+   "mapping": {
+    "config_version": "swat-a6-map-v1",
+    "rule_ids": [],
+    "status": "missing",
+    "versions": []
+   },
+   "observation_evidence": [],
+   "operation": "write_tag",
+   "operation_id": "packet-6ef35d809d0e98fb201023b2273161bf033d6ec3ef2b4a3bd250842a25685c65",
+   "path": null,
+   "protocol": "ENIP/CPF/CIP",
+   "request_data_hex": "c100010001",
+   "request_evidence": [
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 50,
+     "raw_time": "1575606602000000",
+     "record_number": null
+    },
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 51,
+     "raw_time": "1575606602000000",
+     "record_number": null
+    }
+   ],
+   "response": {
+    "additional_status": [],
+    "event_id": "packet-01c303609052bbdf29efba1ce52f95e2de62585760a8b45dc789ab70918c1815",
+    "evidence_refs": [
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 56,
+      "raw_time": "1575606602012000",
+      "record_number": null
+     },
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 57,
+      "raw_time": "1575606602012000",
+      "record_number": null
+     }
+    ],
+    "general_status": 0,
+    "meaning": "protocol_service_success_only",
+    "state": "success",
+    "time": {
+     "basis": "capture host timestamps taken as the reference clock",
+     "interval": [
+      1575606602.0119998,
+      1575606602.012
+     ],
+     "model": {
+      "drift_anchor": "2019-12-06T04:00:00Z",
+      "drift_basis": "not estimated; 15-minute window",
+      "drift_ppm": 0,
+      "precision_basis": "pcap microsecond timestamps",
+      "precision_seconds": 0,
+      "valid_from": "2019-12-06T04:00:00Z",
+      "valid_to": "2019-12-06T06:00:00Z",
+      "version": "swat-a6-clock-v1"
+     },
+     "offset_seconds": 0,
+     "raw": [
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 56,
+       "raw_timestamp": 1575606602012000,
+       "ticks_per_second": 1000000
+      },
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 57,
+       "raw_timestamp": 1575606602012000,
+       "ticks_per_second": 1000000
+      }
+     ],
+     "status": "configured",
+     "uncertainty_seconds": 0,
+     "unknown_reasons": []
+    }
+   },
+   "source_endpoint": "192.168.1.201:50201",
+   "support": [],
+   "tag_path": "HMI_FIT101.Sim",
+   "time": {
+    "basis": "capture host timestamps taken as the reference clock",
+    "interval": [
+     1575606602.0,
+     1575606602.0
+    ],
+    "model": {
+     "drift_anchor": "2019-12-06T04:00:00Z",
+     "drift_basis": "not estimated; 15-minute window",
+     "drift_ppm": 0,
+     "precision_basis": "pcap microsecond timestamps",
+     "precision_seconds": 0,
+     "valid_from": "2019-12-06T04:00:00Z",
+     "valid_to": "2019-12-06T06:00:00Z",
+     "version": "swat-a6-clock-v1"
+    },
+    "offset_seconds": 0,
+    "raw": [
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 50,
+      "raw_timestamp": 1575606602000000,
+      "ticks_per_second": 1000000
+     },
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 51,
+      "raw_timestamp": 1575606602000000,
+      "ticks_per_second": 1000000
+     }
+    ],
+    "status": "configured",
+    "uncertainty_seconds": 0,
+    "unknown_reasons": []
+   },
+   "unknown_reasons": [
+    "mapping_missing"
+   ],
+   "written_value": 1
+  },
+  {
+   "assessment": "no_expected_change_observed",
+   "candidates": [],
+   "counterevidence": [
+    {
+     "evidence_refs": [
+      {
+       "column": "FIT101_Pv",
+       "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+       "frame_number": null,
+       "raw_time": "2019-12-06T04:30:07Z",
+       "record_number": 8
+      },
+      {
+       "column": "FIT101_Pv",
+       "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+       "frame_number": null,
+       "raw_time": "2019-12-06T04:30:08Z",
+       "record_number": 9
+      }
+     ],
+     "reason": "unexpected_change"
+    },
+    {
+     "evidence_refs": [
+      {
+       "column": "FIT101_Pv",
+       "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+       "frame_number": null,
+       "raw_time": "2019-12-06T04:30:02Z",
+       "record_number": 3
+      },
+      {
+       "column": "FIT101_Pv",
+       "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+       "frame_number": null,
+       "raw_time": "2019-12-06T04:30:03Z",
+       "record_number": 4
+      },
+      {
+       "column": "FIT101_Pv",
+       "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+       "frame_number": null,
+       "raw_time": "2019-12-06T04:30:04Z",
+       "record_number": 5
+      },
+      {
+       "column": "FIT101_Pv",
+       "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+       "frame_number": null,
+       "raw_time": "2019-12-06T04:30:05Z",
+       "record_number": 6
+      },
+      {
+       "column": "FIT101_Pv",
+       "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+       "frame_number": null,
+       "raw_time": "2019-12-06T04:30:06Z",
+       "record_number": 7
+      },
+      {
+       "column": "FIT101_Pv",
+       "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+       "frame_number": null,
+       "raw_time": "2019-12-06T04:30:07Z",
+       "record_number": 8
+      },
+      {
+       "column": "FIT101_Pv",
+       "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+       "frame_number": null,
+       "raw_time": "2019-12-06T04:30:08Z",
+       "record_number": 9
+      }
+     ],
+     "reason": "no_expected_change_in_observed_window"
+    }
+   ],
+   "destination_endpoint": "192.168.1.10:44818",
+   "identity_scope": "captured_endpoint_only",
+   "mapping": {
+    "asset_id": "FIT101",
+    "config_version": "swat-a6-map-v1",
+    "expected_value": 2.5,
+    "rule_ids": [
+     "fit101-simulated-value"
+    ],
+    "status": "matched",
+    "tag": "FIT101.Pv",
+    "versions": [
+     {
+      "basis": "PLC1 HMI_FIT101.Sim_PV is the simulated process value shown as FIT101.Pv while HMI_FIT101.Sim=1 (observed in A6 Dec 2019 attack 2)",
+      "rule_id": "fit101-simulated-value",
+      "valid_from": "2019-12-06T04:00:00Z",
+      "valid_to": "2019-12-06T06:00:00Z",
+      "version": "swat-a6-map-v1"
+     }
+    ]
+   },
+   "observation_evidence": [
+    {
+     "column": "FIT101_Pv",
+     "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+     "frame_number": null,
+     "raw_time": "2019-12-06T04:30:02Z",
+     "record_number": 3
+    },
+    {
+     "column": "FIT101_Pv",
+     "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+     "frame_number": null,
+     "raw_time": "2019-12-06T04:30:03Z",
+     "record_number": 4
+    },
+    {
+     "column": "FIT101_Pv",
+     "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+     "frame_number": null,
+     "raw_time": "2019-12-06T04:30:04Z",
+     "record_number": 5
+    },
+    {
+     "column": "FIT101_Pv",
+     "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+     "frame_number": null,
+     "raw_time": "2019-12-06T04:30:05Z",
+     "record_number": 6
+    },
+    {
+     "column": "FIT101_Pv",
+     "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+     "frame_number": null,
+     "raw_time": "2019-12-06T04:30:06Z",
+     "record_number": 7
+    },
+    {
+     "column": "FIT101_Pv",
+     "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+     "frame_number": null,
+     "raw_time": "2019-12-06T04:30:07Z",
+     "record_number": 8
+    },
+    {
+     "column": "FIT101_Pv",
+     "file_sha256": "a7c2ecc51a9b7e1e269cf521cc929ac93c2d331ecc5cc63d93742ce4b2a14054",
+     "frame_number": null,
+     "raw_time": "2019-12-06T04:30:08Z",
+     "record_number": 9
+    }
+   ],
+   "operation": "write_tag",
+   "operation_id": "packet-f9590d45753b72b9ad2ac78c9b3f8e66416e2c2cdc9a118aa61f7155c60054b4",
+   "path": null,
+   "protocol": "ENIP/CPF/CIP",
+   "request_data_hex": "ca00010000002040",
+   "request_evidence": [
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 58,
+     "raw_time": "1575606602030000",
+     "record_number": null
+    },
+    {
+     "column": null,
+     "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+     "frame_number": 59,
+     "raw_time": "1575606602030000",
+     "record_number": null
+    }
+   ],
+   "response": {
+    "additional_status": [],
+    "event_id": "packet-aaa90308f8f8948f6775f3fd022078be5bbf3e468a955432cfb428b33ded89b8",
+    "evidence_refs": [
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 60,
+      "raw_time": "1575606602045000",
+      "record_number": null
+     },
+     {
+      "column": null,
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 61,
+      "raw_time": "1575606602045000",
+      "record_number": null
+     }
+    ],
+    "general_status": 0,
+    "meaning": "protocol_service_success_only",
+    "state": "success",
+    "time": {
+     "basis": "capture host timestamps taken as the reference clock",
+     "interval": [
+      1575606602.0449998,
+      1575606602.045
+     ],
+     "model": {
+      "drift_anchor": "2019-12-06T04:00:00Z",
+      "drift_basis": "not estimated; 15-minute window",
+      "drift_ppm": 0,
+      "precision_basis": "pcap microsecond timestamps",
+      "precision_seconds": 0,
+      "valid_from": "2019-12-06T04:00:00Z",
+      "valid_to": "2019-12-06T06:00:00Z",
+      "version": "swat-a6-clock-v1"
+     },
+     "offset_seconds": 0,
+     "raw": [
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 60,
+       "raw_timestamp": 1575606602045000,
+       "ticks_per_second": 1000000
+      },
+      {
+       "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+       "frame_number": 61,
+       "raw_timestamp": 1575606602045000,
+       "ticks_per_second": 1000000
+      }
+     ],
+     "status": "configured",
+     "uncertainty_seconds": 0,
+     "unknown_reasons": []
+    }
+   },
+   "source_endpoint": "192.168.1.201:50201",
+   "support": [],
+   "tag_path": "HMI_FIT101.Sim_PV",
+   "time": {
+    "basis": "capture host timestamps taken as the reference clock",
+    "interval": [
+     1575606602.03,
+     1575606602.0300002
+    ],
+    "model": {
+     "drift_anchor": "2019-12-06T04:00:00Z",
+     "drift_basis": "not estimated; 15-minute window",
+     "drift_ppm": 0,
+     "precision_basis": "pcap microsecond timestamps",
+     "precision_seconds": 0,
+     "valid_from": "2019-12-06T04:00:00Z",
+     "valid_to": "2019-12-06T06:00:00Z",
+     "version": "swat-a6-clock-v1"
+    },
+    "offset_seconds": 0,
+    "raw": [
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 58,
+      "raw_timestamp": 1575606602030000,
+      "ticks_per_second": 1000000
+     },
+     {
+      "file_sha256": "03f911c82a31bfff3f428eb1404d0da066b01fe4ba248aca625069c230bff278",
+      "frame_number": 59,
+      "raw_timestamp": 1575606602030000,
+      "ticks_per_second": 1000000
+     }
+    ],
+    "status": "configured",
+    "uncertainty_seconds": 0,
+    "unknown_reasons": []
+   },
+   "unknown_reasons": [],
+   "window": [
+    1575606602.03,
+    1575606607.0300002
+   ],
+   "written_value": 2.5
+  }
+ ],
+ "orphan_change_ids": [
+  "change-a7713a419dff14dfd66718748051028e97390639e3cc1bb16ebe0e977cbf0869"
+ ],
+ "schema_version": "1.0.0",
+ "synthetic": true
+}
