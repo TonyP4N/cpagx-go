@@ -4,7 +4,7 @@
 
 Argo application `eu-cpag` reported Synced / Healthy at infra commit
 `2bc644741bb182ff2a7bbe0743d75e7e92adfaba`. The CPAG manifest is
-`gitops/environments/eu/apps/cpag/resources.json` in `pplulee/infra`.
+`gitops/environments/eu/apps/cpag/resources.json` in the private infra repository.
 The project revision was `9462eb983fa181e1303baa8222368e561ab0ad2c`.
 The API and resident Worker each had one ready replica. Keep the worker's
 `hostUsers: false` setting on this shared node.

@@ -255,7 +255,7 @@ python3 scripts/swat/historian_to_csv.py Dec2019.xlsx --output historian.csv \
 | 环境 | 方式 | 入口 |
 |---|---|---|
 | 单机 / 试运行 | Docker Compose，镜像由 [`deployments/v3/Dockerfile`](deployments/v3/Dockerfile) 构建（Go 1.26、Node 22、Python） | [`deployments/docker-compose.yml`](deployments/docker-compose.yml) |
-| EU 生产 | k3s，镜像摘要固定在 GitOps 清单中 | [pplulee/infra · gitops/environments/eu/apps/cpag](https://github.com/pplulee/infra/tree/main/gitops/environments/eu/apps/cpag) |
+| EU 生产 | k3s，镜像摘要固定在 GitOps 清单中 | 私有 GitOps 仓库 |
 | 常驻 Worker 镜像 | 在 `main` 上手动触发 [`resident-native.yml`](.github/workflows/resident-native.yml) 构建与验收 | [`deployments/resident/`](deployments/resident/) |
 
 数据库迁移位于 [`internal/jobs/migrations/`](internal/jobs/migrations/)，由 `migrate` 服务在 API 启动前执行。

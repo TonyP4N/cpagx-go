@@ -257,7 +257,7 @@ The full profile is in [`profiles/swat-a6-attack2.example.json`](profiles/swat-a
 | Environment | How | Entry point |
 |---|---|---|
 | Single host / trial | Docker Compose. Images build from [`deployments/v3/Dockerfile`](deployments/v3/Dockerfile) (Go 1.26, Node 22, Python). | [`deployments/docker-compose.yml`](deployments/docker-compose.yml) |
-| EU production | k3s, with image digests pinned in GitOps manifests | [pplulee/infra · gitops/environments/eu/apps/cpag](https://github.com/pplulee/infra/tree/main/gitops/environments/eu/apps/cpag) |
+| EU production | k3s, with image digests pinned in GitOps manifests | Private GitOps repository |
 | Resident worker images | Run [`resident-native.yml`](.github/workflows/resident-native.yml) manually on `main` to build and accept them | [`deployments/resident/`](deployments/resident/) |
 
 Database migrations live in [`internal/jobs/migrations/`](internal/jobs/migrations/). The `migrate` service applies them before the API starts.
