@@ -1,6 +1,6 @@
 # M1 standalone analysis core
 
-Run from the repository root with Python 3.10+; the runtime uses only the standard library. No database, web service, broker, external packet parser, or package installation is needed.
+Run from the repository root with Python 3.11+; the runtime uses only the standard library. No database, web service, broker, external packet parser, or package installation is needed.
 
 ```sh
 PYTHONPATH=services/analysis/src python3 -m cpag_core \

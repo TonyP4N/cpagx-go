@@ -19,7 +19,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 <br>
 ![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
 ![k3s](https://img.shields.io/badge/k3s-GitOps-FFC61C?logo=k3s&logoColor=black)
@@ -194,7 +194,7 @@ Compose 栈包括：`bootstrap`（生成私有配置与凭据）、`postgres`、
 
 ### 方式二：只运行 Python 分析核心
 
-不需要数据库、Web 服务或任何第三方包，Python 3.10+ 即可。下面用仓库自带的跨文件合成样例跑一次双源分析：
+不需要数据库、Web 服务或任何第三方包，Python 3.11+ 即可。下面用仓库自带的跨文件合成样例跑一次双源分析：
 
 ```sh
 PYTHONPATH=services/analysis/src python3 -m cpag_core.dual_source analyze \
@@ -210,7 +210,8 @@ PYTHONPATH=services/analysis/src python3 -m cpag_core.dual_source analyze \
 ### 本地开发与测试
 
 ```sh
-# Python 分析核心与契约
+# Python 分析核心与契约（Python 3.11+）
+python3 -m venv .venv && . .venv/bin/activate
 pip install -r services/analysis/requirements-test.txt
 PYTHONPATH=services/analysis/src python3 -m unittest discover -s tests/core -v
 PYTHONPATH=services/analysis/src python3 -m unittest discover -s tests/packets -v
@@ -219,9 +220,11 @@ PYTHONPATH=services/analysis/src python3 -m unittest discover -s tests/dual_sour
 # Go API 与任务层
 go test ./internal/...
 
-# Web 工作台
+# Web 工作台（仅预览界面，见下文）
 cd webui && npm ci && npm run dev
 ```
+
+`npm run dev` 只用于预览界面，无法登录：开发服务器不会转发工作台 API（`/api/v3`）。需要可用的工作台时请使用方式一。开发服务器默认占用 3000 端口；如果 Compose 栈正在运行，它会自动改用下一个空闲端口。
 
 CI（[`m1-core.yml`](.github/workflows/m1-core.yml)）还会运行 PostgreSQL 集成、Worker 隔离、备份恢复、回放、评估和离线浏览器夹具等任务。
 
