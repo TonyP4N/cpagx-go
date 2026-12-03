@@ -19,7 +19,7 @@ and every result can be traced back to a pcap frame number or a CSV record.
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 <br>
 ![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
 ![k3s](https://img.shields.io/badge/k3s-GitOps-FFC61C?logo=k3s&logoColor=black)
@@ -194,7 +194,7 @@ The Compose stack runs `bootstrap` (generates private config and credentials), `
 
 ### Option 2: run only the Python analysis core
 
-No database, web service or third-party packages are needed, only Python 3.10+. This runs a dual-source analysis on the bundled cross-file synthetic example:
+No database, web service or third-party packages are needed, only Python 3.11+. This runs a dual-source analysis on the bundled cross-file synthetic example:
 
 ```sh
 PYTHONPATH=services/analysis/src python3 -m cpag_core.dual_source analyze \
@@ -210,7 +210,8 @@ The output directory must not exist yet. You should get 1 write operation, 1 pro
 ### Local development and tests
 
 ```sh
-# Python analysis core and contracts
+# Python analysis core and contracts (Python 3.11+)
+python3 -m venv .venv && . .venv/bin/activate
 pip install -r services/analysis/requirements-test.txt
 PYTHONPATH=services/analysis/src python3 -m unittest discover -s tests/core -v
 PYTHONPATH=services/analysis/src python3 -m unittest discover -s tests/packets -v
@@ -219,9 +220,11 @@ PYTHONPATH=services/analysis/src python3 -m unittest discover -s tests/dual_sour
 # Go API and job layer
 go test ./internal/...
 
-# Web workbench
+# Web workbench (screen preview only, see below)
 cd webui && npm ci && npm run dev
 ```
+
+`npm run dev` only previews the screens. It cannot sign in, because the dev server does not forward the workbench API (`/api/v3`). For a working workbench, use Option 1. The dev server also wants port 3000, so if the Compose stack is running it moves to the next free port.
 
 CI ([`m1-core.yml`](.github/workflows/m1-core.yml)) also runs PostgreSQL integration, worker isolation, backup and restore, replay, evaluation and offline browser fixture jobs.
 
